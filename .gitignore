@@ -1,0 +1,11 @@
+.build/
+dist/
+tmp/
+.swiftpm/
+*.xcodeproj
+.DS_Store
+*.xcuserstate
+*.pem
+*.p12
+.env
+.env.*
