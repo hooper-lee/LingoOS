@@ -6,7 +6,7 @@ LingoOS 是原生 macOS 翻译与阅读工具，使用 Swift / SwiftUI / AppKit�
 
 ## 使用方式
 
-网页控制条的「整页翻译」将译文直接显示在原网页；「悬停看译文」保留原文，鼠标移到文字上显示译文；「查看原文」切回原文。「双语对照」收进「更多」菜单。「总结」在旁侧浮层呈现摘要。控制条的显示模式切换保留已有译文。
+网页控制条把「查看原文 / 悬停看译文 / 双语对照 / 整页翻译」并排显示；「暂停新增」和「网站自动」固定在状态栏，可直接切换，无需展开菜单。「总结」在旁侧浮层呈现摘要。控制条的显示模式切换保留已有译文。
 
 每次启动都会打开完整工作台，并在 Dock 保留入口。单击菜单栏图标打开工作台，右键打开快捷操作；应用内也可按 `⌘0` 返回工作台。关闭窗口后仍可从 Dock 或菜单栏重新打开。
 
@@ -43,9 +43,9 @@ WPS / Office 的划词直接进入上述统一文档面板，即使尚未开启�
 
 ## 网页实现与边界
 
-网页控制条直接显示目标语言下拉框，并提供「查看原文 / 悬停看译文 / 整页翻译」「总结」「更多」和关闭。语言选项与 App 设置一致；选择后记住为阅读目标语言，并从保存的原文重新翻译当前网页，沿用当前显示模式。控制条提示翻译中，失败可重试；连续切换时拒绝旧语言结果。原文是一种显示模式，保留已生成译文，可随时切回；× 只隐藏控制条，页面保持当前显示。再次从胶囊点击「翻译网页」可重新显示控制条。
+网页控制条直接显示目标语言下拉框，并提供「查看原文 / 悬停看译文 / 双语对照 / 整页翻译」「总结」和关闭。语言选项与 App 设置一致；选择后记住为阅读目标语言，并从保存的原文重新翻译当前网页，沿用当前显示模式。控制条提示翻译中，失败可重试；连续切换时拒绝旧语言结果。原文是一种显示模式，保留已生成译文，可随时切回；× 只隐藏控制条，页面保持当前显示。再次从胶囊点击「翻译网页」可重新显示控制条。
 
-「更多」包含双语对照、暂停/继续翻译新增内容、此网站自动翻译开关；暂停不清除已有译文。「总结」在屏幕旁侧浮层显示，不打开工作台。「还原网页」仍可从胶囊展开层结束当前翻译并清理页面译文。
+状态栏常驻「暂停新增 / 继续新增」和「网站自动」开关；暂停不清除已有译文。窄窗口会自动把四种显示方式换到第二行。「总结」在屏幕旁侧浮层显示，不打开工作台。「还原网页」仍可从胶囊展开层结束当前翻译并清理页面译文。
 
 本版使用 Safari / Chrome / Edge / Arc 等浏览器的 Apple Events 适配器接入 DOM，**没有另行打包 Browser Extension**。首次使用时按系统提示授权自动化，并在浏览器中打开「允许 Apple 事件中的 JavaScript」。Firefox、跨域 iframe、Canvas、闭合 Shadow DOM 可使用窗口 / 截图翻译。
 
@@ -106,8 +106,8 @@ swift build                  # 开发构建
 # input / websites / documents / live / live-failed / live-failed-narrow / ai / settings
 # live-caption / live-caption-draft / live-caption-same-narrow / live-caption-bar
 .build/debug/LingoOS --render-workspace /tmp/lingo.png --surface home
-# 网页控制条 WebKit 原生渲染，可加 --expanded / --narrow / --status translating（或 reading / failed）
-.build/debug/LingoOS --render-web-toolbar /tmp/lingo-web.png --expanded
+# 网页控制条 WebKit 原生渲染，可加 --narrow / --status translating（或 reading / failed）
+.build/debug/LingoOS --render-web-toolbar /tmp/lingo-web.png --status translating
 # 活跃 DOM 脚本和浏览器适配脚本
 .build/debug/LingoOS --dump-js
 .build/debug/LingoOS --dump-applescript
