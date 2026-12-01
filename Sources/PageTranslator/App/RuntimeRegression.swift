@@ -315,12 +315,95 @@ final class RuntimeTests {
         XCTAssertFalse(panel.isKeyWindow)
         XCTAssertFalse(panel.isMovableByWindowBackground)
         XCTAssertEqual(panel.frame.size, CapsuleController.compactSize)
+        XCTAssertTrue(Set(["pdf", "docx", "xlsx", "pptx", "txt"]).isSubset(of: CapsuleController.supportedDropDocumentExtensions))
+        XCTAssertTrue(Set(["png", "jpg"]).isSubset(of: CapsuleController.supportedDropImageExtensions))
         settings.capsuleStyle = .pill; settings.capsuleDockEdge = .trailing; controller.syncSize()
+        XCTAssertFalse(panel.ignoresMouseEvents)
         XCTAssertEqual(panel.frame.size, CapsuleController.pillSize)
+        if let contentView = panel.contentView {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            contentView.layoutSubtreeIfNeeded()
+            for y in [20, 53, 94, 138, 175] {
+                let hit = contentView.hitTest(NSPoint(x: 37, y: CGFloat(y)))
+                XCTAssertNotNil(hit)
+                XCTAssertTrue(hit !== contentView)
+                XCTAssertEqual(hit?.bounds.size, NSSize(width: 50, height: 204))
+                if let hit { XCTAssertTrue(hit.visibleRect.contains(hit.bounds)) }
+            }
+        }
+        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 27, y: 66), dockEdge: .trailing), .translate)
+        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 27, y: 110), dockEdge: .trailing), .voice)
+        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 27, y: 151), dockEdge: .trailing), .expand)
+        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 27, y: 20), dockEdge: .trailing), .body)
+        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 23, y: 66), dockEdge: .leading), .translate)
+        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 23, y: 110), dockEdge: .leading), .voice)
+        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 23, y: 151), dockEdge: .leading), .expand)
+        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 23, y: 20), dockEdge: .leading), .body)
         if let visible = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
             XCTAssertTrue(abs(panel.frame.maxX - visible.maxX) <= 1.0)
             settings.capsuleDockEdge = .leading; controller.syncSize()
             XCTAssertTrue(abs(panel.frame.minX - visible.minX) <= 1.0)
+            if let contentView = panel.contentView {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                contentView.layoutSubtreeIfNeeded()
+                for y in [20, 53, 94, 138, 175] {
+                    let hit = contentView.hitTest(NSPoint(x: 25, y: CGFloat(y)))
+                    XCTAssertNotNil(hit)
+                    XCTAssertTrue(hit !== contentView)
+                    XCTAssertEqual(hit?.bounds.size, NSSize(width: 50, height: 204))
+                    if let hit { XCTAssertTrue(hit.visibleRect.contains(hit.bounds)) }
+                }
+            }
+            if let down = NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: NSPoint(x: 23, y: 175),
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1.0
+            ), let up = NSEvent.mouseEvent(
+                with: .leftMouseUp,
+                location: NSPoint(x: 23, y: 175),
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 0.0
+            ) {
+                NSApp.postEvent(up, atStart: true)
+                panel.sendEvent(down)
+                XCTAssertFalse(state.capsuleExpanded)
+            }
+            if let down = NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: NSPoint(x: 23, y: 53),
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1.0
+            ), let up = NSEvent.mouseEvent(
+                with: .leftMouseUp,
+                location: NSPoint(x: 23, y: 53),
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 0.0
+            ) {
+                NSApp.postEvent(up, atStart: true)
+                panel.sendEvent(down)
+                XCTAssertTrue(state.capsuleExpanded)
+            }
         }
         state.capsuleExpanded = true; controller.syncSize()
         XCTAssertEqual(panel.frame.size, CapsuleController.expandedSize)
@@ -328,6 +411,17 @@ final class RuntimeTests {
         XCTAssertEqual(panel.frame.size, CapsuleController.pillSize)
         if let visible = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
             XCTAssertTrue(abs(panel.frame.minX - visible.minX) <= 1.0)
+            panel.setFrameOrigin(NSPoint(x: visible.midX - 120, y: visible.midY - panel.frame.height / 2))
+            controller.snapPillToScreenEdge(animated: true)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.30))
+            XCTAssertEqual(settings.capsuleDockEdge, .leading)
+            XCTAssertTrue(abs(panel.frame.minX - visible.minX) <= 1.0)
+
+            panel.setFrameOrigin(NSPoint(x: visible.midX + 120, y: visible.midY - panel.frame.height / 2))
+            controller.snapPillToScreenEdge(animated: true)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.30))
+            XCTAssertEqual(settings.capsuleDockEdge, .trailing)
+            XCTAssertTrue(abs(panel.frame.maxX - visible.maxX) <= 1.0)
         }
         controller.suspendedForCapture = true; controller.sync()
         XCTAssertFalse(panel.isVisible)

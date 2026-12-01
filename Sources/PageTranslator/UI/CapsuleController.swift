@@ -3,6 +3,14 @@ import SwiftUI
 import Combine
 import QuartzCore
 
+enum EdgeDockZone: Equatable {
+    case none
+    case body
+    case translate
+    case voice
+    case expand
+}
+
 /// Nonactivating quick actions for the current app, with expandable status and results.
 @MainActor
 final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
@@ -15,15 +23,36 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
     private var roamTask: Task<Void, Never>?
     private var idleActionTask: Task<Void, Never>?
     private var deskPoseTask: Task<Void, Never>?
+    private var fileDropTask: Task<Void, Never>?
     private var isSnappingDockEdge = false
     @Published private(set) var petWalking = false
     @Published private(set) var petTapSequence = 0
     @Published private(set) var petDeskPose = false
+    @Published private(set) var isFileDropTargeted = false
+
+    static let supportedDropDocumentExtensions: Set<String> = [
+        "docx", "xlsx", "pptx", "pdf", "txt", "md", "rtf", "csv", "json", "xml", "html", "htm"
+    ]
+    static let supportedDropImageExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "webp", "heic", "tiff", "tif", "bmp", "gif"
+    ]
 
     private static let originKey = "pt.capsuleOrigin"
     static let compactSize = NSSize(width: 260, height: 120)
-    static let pillSize = NSSize(width: 62, height: 184)
+    static let pillSize = NSSize(width: 62, height: 204)
+    static let pillTabWidth: CGFloat = 50
+    static var pillShadowGutter: CGFloat { pillSize.width - pillTabWidth }
     static let expandedSize = NSSize(width: 368, height: 330)
+
+    static func pillZone(localPoint: CGPoint, dockEdge: CapsuleDockEdge) -> EdgeDockZone {
+        guard localPoint.x >= 0, localPoint.x <= pillTabWidth,
+              localPoint.y >= 0, localPoint.y <= pillSize.height else { return .none }
+        let cx: CGFloat = pillTabWidth / 2 + (dockEdge == .trailing ? 2 : -2)
+        if hypot(localPoint.x - cx, localPoint.y - 66) <= 18 { return .translate }
+        if hypot(localPoint.x - cx, localPoint.y - 110) <= 18 { return .voice }
+        if hypot(localPoint.x - cx, localPoint.y - 151) <= 16 { return .expand }
+        return .body
+    }
 
     static var currentCompactSize: NSSize {
         AppSettings.shared.capsuleStyle == .pill ? pillSize : compactSize
@@ -172,16 +201,21 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
         let targetX = newEdge == .trailing ? visible.maxX - panel.frame.width : visible.minX
         let targetY = max(visible.minY + 12, min(panel.frame.origin.y, visible.maxY - panel.frame.height - 12))
         let targetOrigin = NSPoint(x: targetX, y: targetY)
+        let targetFrame = NSRect(origin: targetOrigin, size: panel.frame.size)
         if animated {
-            NSAnimationContext.runAnimationGroup { context in
+            NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.20
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                panel.animator().setFrameOrigin(targetOrigin)
-            }
+                panel.animator().setFrame(targetFrame, display: true)
+            }, completionHandler: {
+                Task { @MainActor in
+                    UserDefaults.standard.set(NSStringFromPoint(targetOrigin), forKey: Self.originKey)
+                }
+            })
         } else {
             panel.setFrameOrigin(targetOrigin)
+            UserDefaults.standard.set(NSStringFromPoint(targetOrigin), forKey: Self.originKey)
         }
-        UserDefaults.standard.set(NSStringFromPoint(targetOrigin), forKey: Self.originKey)
     }
 
     func petWasDragged() {
@@ -411,6 +445,7 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.isReleasedWhenClosed = false
         panel.delegate = self
+        panel.registerForDraggedTypes([.fileURL])
 
         let hosting = NSHostingView(rootView: CapsuleView()
             .environmentObject(AppState.shared)
@@ -459,6 +494,162 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
         panel.setFrameOrigin(origin)
     }
 
+    // MARK: - Drag & drop file translation
+
+    func setFileDropTargeted(_ targeted: Bool) {
+        if isFileDropTargeted != targeted {
+            isFileDropTargeted = targeted
+        }
+    }
+
+    func handleDroppedFiles(_ urls: [URL]) {
+        guard let url = urls.first(where: { $0.isFileURL && !$0.hasDirectoryPath }) else { return }
+        fileDropTask?.cancel()
+        fileDropTask = Task { @MainActor in
+            let token = QuickActionStatus.shared.begin("翻译文件", detail: "正在读取 \(url.lastPathComponent)…")
+            let ext = url.pathExtension.lowercased()
+            let settings = AppSettings.shared
+            let target = settings.targetLanguage
+            let source = settings.sourceLanguage
+            let preferred = settings.providerID
+            let fallback = settings.fallbackToApple
+            let config = settings.providerConfig
+
+            let translateTexts: ([String], Int) async throws -> [String] = { texts, chunkSize in
+                guard !texts.isEmpty else { return [] }
+                var out: [String] = []
+                out.reserveCapacity(texts.count)
+                var index = 0
+                while index < texts.count {
+                    try Task.checkCancellation()
+                    let end = min(index + chunkSize, texts.count)
+                    QuickActionStatus.shared.updateProgress(
+                        token,
+                        detail: "正在翻译 \(url.lastPathComponent) · \(index + 1)-\(end) / \(texts.count) 段"
+                    )
+                    let chunk = Array(texts[index..<end])
+                    let res = try await TranslateRouter.translate(
+                        texts: chunk,
+                        source: source,
+                        target: target,
+                        preferred: preferred,
+                        fallbackToApple: fallback,
+                        config: config
+                    )
+                    out.append(contentsOf: res.texts)
+                    index = end
+                }
+                return out
+            }
+
+            do {
+                if ["docx", "xlsx", "pptx"].contains(ext) {
+                    let written = try await OfficeRewriter.translatedCopy(
+                        path: url.path,
+                        ext: ext,
+                        languageSuffix: target.code,
+                        inPlace: false,
+                        openResult: true
+                    ) { texts in
+                        try await translateTexts(texts, 16)
+                    }
+                    QuickActionStatus.shared.finish(
+                        token,
+                        result: "已生成译本：\(written.url.lastPathComponent)\n保存位置：\(written.url.deletingLastPathComponent().path)",
+                        detail: "文件翻译完成 · \(written.url.lastPathComponent)",
+                        reopenTitle: "在 Finder 中查看"
+                    ) {
+                        NSWorkspace.shared.activateFileViewerSelecting([written.url])
+                    }
+                    AppState.shared.capsuleExpanded = true
+                    self.sync()
+                } else if ext == "pdf" {
+                    let exportedURL = try await PDFTranslationExporter.export(
+                        path: url.path,
+                        languageSuffix: target.code,
+                        translate: { texts in
+                            try await translateTexts(texts, 16)
+                        },
+                        progress: { completed, total in
+                            QuickActionStatus.shared.updateProgress(token, detail: "正在翻译 PDF · \(completed) / \(total) 段")
+                        }
+                    )
+                    NSWorkspace.shared.open(exportedURL)
+                    QuickActionStatus.shared.finish(
+                        token,
+                        result: "已导出双语 PDF：\(exportedURL.lastPathComponent)\n保存位置：\(exportedURL.deletingLastPathComponent().path)",
+                        detail: "PDF 翻译完成 · \(exportedURL.lastPathComponent)",
+                        reopenTitle: "在 Finder 中查看"
+                    ) {
+                        NSWorkspace.shared.activateFileViewerSelecting([exportedURL])
+                    }
+                    AppState.shared.capsuleExpanded = true
+                    self.sync()
+                } else if Self.supportedDropImageExtensions.contains(ext) {
+                    QuickActionStatus.shared.updateProgress(token, detail: "正在识别图片文字：\(url.lastPathComponent)…")
+                    guard let image = OCRCapture.loadCGImage(at: url) else {
+                        throw CaptureError.providerUnavailable("无法读取图片：\(url.lastPathComponent)")
+                    }
+                    let lines = try await OCRCapture.ocr(image)
+                    let paragraphs = OCRCapture.mergeLines(lines, smartUnwrap: settings.ocrSmartUnwrap, minimumLength: 1)
+                    guard !paragraphs.isEmpty else {
+                        throw CaptureError.emptyContent("未在图片 \(url.lastPathComponent) 中识别到文字。")
+                    }
+                    let text = paragraphs.joined(separator: "\n\n")
+                    QuickActionStatus.shared.finish(
+                        token,
+                        result: text,
+                        detail: "已识别图片文字，正在弹出译文卡片"
+                    )
+                    let snapshot = SelectionSnapshot(
+                        text: text,
+                        appID: 0,
+                        appName: url.lastPathComponent,
+                        canWrite: false,
+                        writeSession: nil,
+                        bounds: nil,
+                        targetDescription: "拖入图片 · \(url.lastPathComponent)"
+                    )
+                    SelectionCardController.shared.perform(snapshot: snapshot, action: .translate)
+                } else if Self.supportedDropDocumentExtensions.contains(ext) {
+                    let texts = try DocumentCapture.extractBlocks(path: url.path, ext: ext, maxBlocks: 10000)
+                    guard !texts.isEmpty else {
+                        throw CaptureError.emptyContent(url.lastPathComponent)
+                    }
+                    let translated = try await translateTexts(texts, 20)
+                    let bilingual = zip(texts, translated).map { $0 + "\n" + $1 }.joined(separator: "\n\n")
+                    let outURL = url.deletingPathExtension().appendingPathExtension("\(target.code)-\(UUID().uuidString.prefix(6)).txt")
+                    try bilingual.write(to: outURL, atomically: true, encoding: .utf8)
+                    NSWorkspace.shared.open(outURL)
+                    let preview = String(translated.joined(separator: "\n\n").prefix(1200))
+                    QuickActionStatus.shared.finish(
+                        token,
+                        result: "已生成双语译本：\(outURL.lastPathComponent)\n\n\(preview)",
+                        detail: "文件翻译完成 · \(outURL.lastPathComponent)",
+                        reopenTitle: "在 Finder 中查看"
+                    ) {
+                        NSWorkspace.shared.activateFileViewerSelecting([outURL])
+                    }
+                    AppState.shared.capsuleExpanded = true
+                    self.sync()
+                } else {
+                    QuickActionStatus.shared.fail(
+                        token,
+                        message: "暂不支持「.\(ext)」格式，支持拖入 DOCX、XLSX、PPTX、PDF、TXT/MD/RTF 或常见图片文件进行翻译。"
+                    )
+                    AppState.shared.capsuleExpanded = true
+                    self.sync()
+                }
+            } catch is CancellationError {
+                QuickActionStatus.shared.cancel(token)
+            } catch {
+                QuickActionStatus.shared.fail(token, message: error.localizedDescription)
+                AppState.shared.capsuleExpanded = true
+                self.sync()
+            }
+        }
+    }
+
     // MARK: - NSWindowDelegate
 
     nonisolated func windowDidMove(_ notification: Notification) {
@@ -470,11 +661,55 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
 }
 
 /// Consumes secondary clicks before AppKit can forward them to the desktop or the app below
-/// the transparent pet panel. Compact-mode right click always belongs to LingoOS.
+/// the transparent pet panel, and accepts file drops for direct translation.
 @MainActor
 private final class LingoPetPanel: NSPanel {
+    private func extractFileURLs(from info: NSDraggingInfo) -> [URL] {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        let objects = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+        return objects.filter { $0.isFileURL && !$0.hasDirectoryPath }
+    }
+
+    @objc(draggingEntered:)
+    func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let urls = extractFileURLs(from: sender)
+        guard !urls.isEmpty else { return [] }
+        CapsuleController.shared.setFileDropTargeted(true)
+        return .copy
+    }
+
+    @objc(draggingUpdated:)
+    func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        extractFileURLs(from: sender).isEmpty ? [] : .copy
+    }
+
+    @objc(draggingExited:)
+    func draggingExited(_ sender: NSDraggingInfo?) {
+        CapsuleController.shared.setFileDropTargeted(false)
+    }
+
+    @objc(draggingEnded:)
+    func draggingEnded(_ sender: NSDraggingInfo) {
+        CapsuleController.shared.setFileDropTargeted(false)
+    }
+
+    @objc(performDragOperation:)
+    func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        CapsuleController.shared.setFileDropTargeted(false)
+        let urls = extractFileURLs(from: sender)
+        guard !urls.isEmpty else { return false }
+        CapsuleController.shared.handleDroppedFiles(urls)
+        return true
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if !AppState.shared.capsuleExpanded {
+            if AppSettings.shared.capsuleStyle == .pill,
+               event.type == .leftMouseDown,
+               let zone = pillZone(at: event.locationInWindow) {
+                trackPillInteraction(from: event, zone: zone)
+                return
+            }
             if AppSettings.shared.capsuleStyle == .alien,
                event.type == .leftMouseDown, petBodyContains(event.locationInWindow) {
                 trackPetDrag(from: event)
@@ -487,6 +722,70 @@ private final class LingoPetPanel: NSPanel {
             if event.type == .rightMouseUp { return }
         }
         super.sendEvent(event)
+    }
+
+    private func pillZone(at windowPoint: NSPoint) -> EdgeDockZone? {
+        let dockEdge = AppSettings.shared.capsuleDockEdge
+        let tabMinX = dockEdge == .trailing ? CapsuleController.pillShadowGutter : 0
+        let localPoint = CGPoint(
+            x: windowPoint.x - tabMinX,
+            y: CapsuleController.pillSize.height - windowPoint.y
+        )
+        let zone = CapsuleController.pillZone(localPoint: localPoint, dockEdge: dockEdge)
+        return zone == .none ? nil : zone
+    }
+
+    private func trackPillInteraction(from down: NSEvent, zone: EdgeDockZone) {
+        let startMouse = NSEvent.mouseLocation
+        let startOrigin = frame.origin
+        var moved = false
+        var detached = false
+        let mask: NSEvent.EventTypeMask = [.leftMouseDragged, .leftMouseUp]
+
+        while let event = NSApp.nextEvent(
+            matching: mask,
+            until: .distantFuture,
+            inMode: .eventTracking,
+            dequeue: true
+        ) {
+            if event.type == .leftMouseUp { break }
+            let mouse = NSEvent.mouseLocation
+            let dx = mouse.x - startMouse.x
+            let dy = mouse.y - startMouse.y
+            if !moved, hypot(dx, dy) > 3 {
+                moved = true
+                NSCursor.closedHand.set()
+            }
+            guard moved else { continue }
+            if !detached, abs(dx) >= 56 {
+                detached = true
+            }
+            var origin = NSPoint(x: detached ? startOrigin.x + dx : startOrigin.x, y: startOrigin.y + dy)
+            let activeScreen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
+                ?? screen
+                ?? NSScreen.main
+            if let visible = activeScreen?.visibleFrame {
+                origin.y = max(visible.minY + 12, min(origin.y, visible.maxY - frame.height - 12))
+            }
+            setFrameOrigin(origin)
+        }
+
+        NSCursor.arrow.set()
+        if moved {
+            CapsuleController.shared.snapPillToScreenEdge(animated: true)
+            return
+        }
+        switch zone {
+        case .translate:
+            LingoActions.contextualTranslation()
+        case .voice:
+            PetVoiceSpeaker.shared.stop()
+            RealtimeVoiceController.shared.toggle()
+        case .expand:
+            CapsuleController.shared.expandFromPet()
+        case .body, .none:
+            break
+        }
     }
 
     /// Own the mouse until button-up. Without an event-tracking loop, a borderless transparent

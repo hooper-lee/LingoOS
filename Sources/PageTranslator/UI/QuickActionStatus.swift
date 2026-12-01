@@ -9,6 +9,7 @@ final class QuickActionStatus: ObservableObject {
     @Published private(set) var title = "当前应用快捷翻译"
     @Published private(set) var detail = "选中文字或聚焦输入框，再点击操作。"
     @Published private(set) var result = ""
+    @Published private(set) var reopenTitle = "打开结果浮层"
     private var token = UUID()
     private var reopen: (() -> Void)?
     var busy: Bool { phase == .running }
@@ -17,12 +18,17 @@ final class QuickActionStatus: ObservableObject {
     @discardableResult
     func begin(_ title: String, detail: String = "正在翻译…") -> UUID {
         token = UUID(); self.title = title; self.detail = detail
-        result = ""; reopen = nil; phase = .running
+        result = ""; reopen = nil; reopenTitle = "打开结果浮层"; phase = .running
         return token
     }
-    func finish(_ id: UUID, result: String, detail: String = "操作完成 · 点击展开查看结果", reopen: (() -> Void)? = nil) {
+    func updateProgress(_ id: UUID, detail: String) {
         guard id == token, phase == .running else { return }
-        self.result = result; self.reopen = reopen
+        self.detail = detail
+    }
+    func finish(_ id: UUID, result: String, detail: String = "操作完成 · 点击展开查看结果",
+                reopenTitle: String = "打开结果浮层", reopen: (() -> Void)? = nil) {
+        guard id == token, phase == .running else { return }
+        self.result = result; self.reopen = reopen; self.reopenTitle = reopenTitle
         self.detail = detail; phase = .ready
     }
     func fail(_ id: UUID, message: String) {

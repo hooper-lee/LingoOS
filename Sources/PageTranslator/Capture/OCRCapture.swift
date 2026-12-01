@@ -169,7 +169,7 @@ struct OCRCapture: Sendable {
         }
     }
 
-    private static func loadCGImage(at url: URL) -> CGImage? {
+    static func loadCGImage(at url: URL) -> CGImage? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(src, 0, nil)
     }
@@ -183,7 +183,7 @@ struct OCRCapture: Sendable {
         var confidence: Float
     }
 
-    private static func ocr(_ image: CGImage) async throws -> [OCRLine] {
+    static func ocr(_ image: CGImage) async throws -> [OCRLine] {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<[OCRLine], Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
