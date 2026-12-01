@@ -298,10 +298,12 @@ final class RuntimeTests {
     }
     @MainActor func testCapsuleWindowVisibilityAndExpansion() {
         let settings = AppSettings.shared, state = AppState.shared
-        let wasEnabled = settings.showCapsule, wasExpanded = state.capsuleExpanded, wasStyle = settings.capsuleStyle
+        let wasEnabled = settings.showCapsule, wasExpanded = state.capsuleExpanded
+        let wasStyle = settings.capsuleStyle, wasDockEdge = settings.capsuleDockEdge
         let controller = CapsuleController.shared
         defer {
-            settings.showCapsule = wasEnabled; state.capsuleExpanded = wasExpanded; settings.capsuleStyle = wasStyle
+            settings.showCapsule = wasEnabled; state.capsuleExpanded = wasExpanded
+            settings.capsuleStyle = wasStyle; settings.capsuleDockEdge = wasDockEdge
             controller.hide()
         }
         settings.showCapsule = true; settings.capsuleStyle = .alien; state.capsuleExpanded = false
@@ -313,10 +315,20 @@ final class RuntimeTests {
         XCTAssertFalse(panel.isKeyWindow)
         XCTAssertFalse(panel.isMovableByWindowBackground)
         XCTAssertEqual(panel.frame.size, CapsuleController.compactSize)
-        settings.capsuleStyle = .pill; controller.syncSize()
+        settings.capsuleStyle = .pill; settings.capsuleDockEdge = .trailing; controller.syncSize()
         XCTAssertEqual(panel.frame.size, CapsuleController.pillSize)
+        if let visible = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+            XCTAssertTrue(abs(panel.frame.maxX - visible.maxX) <= 1.0)
+            settings.capsuleDockEdge = .leading; controller.syncSize()
+            XCTAssertTrue(abs(panel.frame.minX - visible.minX) <= 1.0)
+        }
         state.capsuleExpanded = true; controller.syncSize()
         XCTAssertEqual(panel.frame.size, CapsuleController.expandedSize)
+        state.capsuleExpanded = false; controller.syncSize()
+        XCTAssertEqual(panel.frame.size, CapsuleController.pillSize)
+        if let visible = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+            XCTAssertTrue(abs(panel.frame.minX - visible.minX) <= 1.0)
+        }
         controller.suspendedForCapture = true; controller.sync()
         XCTAssertFalse(panel.isVisible)
         controller.suspendedForCapture = false; controller.sync()

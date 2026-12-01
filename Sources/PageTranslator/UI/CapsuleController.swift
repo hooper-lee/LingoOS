@@ -15,13 +15,14 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
     private var roamTask: Task<Void, Never>?
     private var idleActionTask: Task<Void, Never>?
     private var deskPoseTask: Task<Void, Never>?
+    private var isSnappingDockEdge = false
     @Published private(set) var petWalking = false
     @Published private(set) var petTapSequence = 0
     @Published private(set) var petDeskPose = false
 
     private static let originKey = "pt.capsuleOrigin"
     static let compactSize = NSSize(width: 260, height: 120)
-    static let pillSize = NSSize(width: 196, height: 46)
+    static let pillSize = NSSize(width: 62, height: 184)
     static let expandedSize = NSSize(width: 368, height: 330)
 
     static var currentCompactSize: NSSize {
@@ -124,18 +125,63 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
         let target = Self.targetSize
         var frame = panel.frame
         let top = frame.maxY
+        let oldMidY = frame.midY
         let oldMinX = frame.minX
         let oldMaxX = frame.maxX
         frame.size = target
-        frame.origin.y = top - target.height
-        if let visible = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
-            let wasCloserToRight = abs(visible.maxX - oldMaxX) < abs(oldMinX - visible.minX)
-            frame.origin.x = wasCloserToRight ? oldMaxX - target.width : oldMinX
-            frame.origin.x = max(visible.minX + 4, min(frame.origin.x, visible.maxX - target.width - 4))
-            if frame.minY < visible.minY { frame.origin.y = visible.minY + 4 }
-            if frame.maxY > visible.maxY { frame.origin.y = visible.maxY - target.height - 4 }
+        if AppSettings.shared.capsuleStyle == .pill {
+            if let visible = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+                if AppState.shared.capsuleExpanded {
+                    frame.origin.x = AppSettings.shared.capsuleDockEdge == .trailing
+                        ? visible.maxX - target.width - 10
+                        : visible.minX + 10
+                    frame.origin.y = max(visible.minY + 8, min(oldMidY - target.height / 2, visible.maxY - target.height - 8))
+                } else {
+                    frame.origin.x = AppSettings.shared.capsuleDockEdge == .trailing
+                        ? visible.maxX - target.width
+                        : visible.minX
+                    frame.origin.y = max(visible.minY + 12, min(oldMidY - target.height / 2, visible.maxY - target.height - 12))
+                }
+            } else {
+                frame.origin.y = top - target.height
+            }
+        } else {
+            frame.origin.y = top - target.height
+            if let visible = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+                let wasCloserToRight = abs(visible.maxX - oldMaxX) < abs(oldMinX - visible.minX)
+                frame.origin.x = wasCloserToRight ? oldMaxX - target.width : oldMinX
+                frame.origin.x = max(visible.minX + 4, min(frame.origin.x, visible.maxX - target.width - 4))
+                if frame.minY < visible.minY { frame.origin.y = visible.minY + 4 }
+                if frame.maxY > visible.maxY { frame.origin.y = visible.maxY - target.height - 4 }
+            }
         }
         panel.setFrame(frame, display: true)
+    }
+
+    func snapPillToScreenEdge(animated: Bool = true) {
+        guard AppSettings.shared.capsuleStyle == .pill,
+              !AppState.shared.capsuleExpanded,
+              let panel,
+              let visible = (panel.screen ?? NSScreen.main)?.visibleFrame else { return }
+        let newEdge: CapsuleDockEdge = panel.frame.midX < visible.midX ? .leading : .trailing
+        if AppSettings.shared.capsuleDockEdge != newEdge {
+            isSnappingDockEdge = true
+            AppSettings.shared.capsuleDockEdge = newEdge
+            isSnappingDockEdge = false
+        }
+        let targetX = newEdge == .trailing ? visible.maxX - panel.frame.width : visible.minX
+        let targetY = max(visible.minY + 12, min(panel.frame.origin.y, visible.maxY - panel.frame.height - 12))
+        let targetOrigin = NSPoint(x: targetX, y: targetY)
+        if animated {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.20
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrameOrigin(targetOrigin)
+            }
+        } else {
+            panel.setFrameOrigin(targetOrigin)
+        }
+        UserDefaults.standard.set(NSStringFromPoint(targetOrigin), forKey: Self.originKey)
     }
 
     func petWasDragged() {
@@ -283,7 +329,14 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
             keyEquivalent: ""
         )
         switchStyle.target = self; menu.addItem(switchStyle)
-        if !isPill {
+        if isPill {
+            let switchEdge = NSMenuItem(
+                title: AppSettings.shared.capsuleDockEdge == .trailing ? "吸附到屏幕左侧" : "吸附到屏幕右侧",
+                action: #selector(toggleDockEdge),
+                keyEquivalent: ""
+            )
+            switchEdge.target = self; menu.addItem(switchEdge)
+        } else {
             let roam = NSMenuItem(title: "自动漫游", action: #selector(togglePetRoaming), keyEquivalent: "")
             roam.target = self; roam.state = AppSettings.shared.petRoaming ? .on : .off
             menu.addItem(roam)
@@ -299,6 +352,9 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
     @objc private func petSummarize() { LingoActions.contextualSummary() }
     @objc private func toggleCapsuleStyle() {
         AppSettings.shared.capsuleStyle = AppSettings.shared.capsuleStyle == .pill ? .alien : .pill
+    }
+    @objc private func toggleDockEdge() {
+        AppSettings.shared.capsuleDockEdge = AppSettings.shared.capsuleDockEdge == .trailing ? .leading : .trailing
     }
     @objc private func togglePetRoaming() { AppSettings.shared.petRoaming.toggle() }
     @objc private func openWorkspace() { MainWindowController.shared.show(pane: .home) }
@@ -320,6 +376,14 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
                     }
                     self?.syncSize()
                 }
+            }
+            .store(in: &cancellables)
+        AppSettings.shared.$capsuleDockEdge
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] _ in
+                guard let self, !self.isSnappingDockEdge else { return }
+                DispatchQueue.main.async { self.syncSize() }
             }
             .store(in: &cancellables)
     }
@@ -364,6 +428,18 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
     /// position is remembered.
     private func positionIfNeeded(_ panel: NSPanel) {
         let size = Self.targetSize
+        if AppSettings.shared.capsuleStyle == .pill, !AppState.shared.capsuleExpanded {
+            let savedPoint = UserDefaults.standard.string(forKey: Self.originKey).flatMap { NSPointFromString($0) as NSPoint? }
+            let screen = savedPoint.flatMap { pt in NSScreen.screens.first(where: { $0.frame.contains(pt) }) }
+                ?? NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) })
+                ?? NSScreen.main
+            guard let visible = screen?.visibleFrame else { return }
+            let x = AppSettings.shared.capsuleDockEdge == .trailing ? visible.maxX - size.width : visible.minX
+            let baseY = savedPoint?.y ?? (visible.midY - size.height / 2)
+            let y = max(visible.minY + 12, min(baseY, visible.maxY - size.height - 12))
+            panel.setFrameOrigin(NSPoint(x: x, y: y))
+            return
+        }
         if let saved = UserDefaults.standard.string(forKey: Self.originKey),
            let point = NSPointFromString(saved) as NSPoint?,
            let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) {

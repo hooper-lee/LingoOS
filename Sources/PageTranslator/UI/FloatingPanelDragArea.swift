@@ -42,17 +42,23 @@ struct FloatingPanelDragHandle: NSViewRepresentable {
     var onHover: (Bool) -> Void = { _ in }
     var onMove: (CGPoint) -> Void = { _ in }
     var immediateClick: Bool = false
+    var cursor: NSCursor = .openHand
     func makeNSView(context: Context) -> FloatingPanelDragView {
         let view = FloatingPanelDragView()
         view.onDrag = onDrag; view.onClick = onClick; view.onDoubleClick = onDoubleClick
         view.onRightClick = onRightClick
         view.onHover = onHover; view.onMove = onMove; view.immediateClick = immediateClick
+        view.cursor = cursor
         return view
     }
     func updateNSView(_ nsView: FloatingPanelDragView, context: Context) {
         nsView.onDrag = onDrag; nsView.onClick = onClick; nsView.onDoubleClick = onDoubleClick
         nsView.onRightClick = onRightClick
         nsView.onHover = onHover; nsView.onMove = onMove; nsView.immediateClick = immediateClick
+        if nsView.cursor != cursor {
+            nsView.cursor = cursor
+            nsView.window?.invalidateCursorRects(for: nsView)
+        }
     }
 }
 final class FloatingPanelDragView: NSView {
@@ -64,6 +70,7 @@ final class FloatingPanelDragView: NSView {
     var onHover: (Bool) -> Void = { _ in }
     var onMove: (CGPoint) -> Void = { _ in }
     var immediateClick = false
+    var cursor: NSCursor = .openHand
 
     private var tracking: NSTrackingArea?
     private var pendingClick: DispatchWorkItem?
@@ -115,5 +122,5 @@ final class FloatingPanelDragView: NSView {
         pendingClick?.cancel()
         onRightClick(event)
     }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: cursor) }
 }

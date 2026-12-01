@@ -120,6 +120,7 @@ final class AppSettings: ObservableObject {
         static let ocrSmartUnwrap = "lingo.ocrSmartUnwrap"
         static let customSelectionActions = "lingo.customSelectionActions"
         static let capsuleStyle = "lingo.capsuleStyle"
+        static let capsuleDockEdge = "lingo.capsuleDockEdge"
     }
 
     @Published var tripleSpaceTranslateEnabled: Bool = true {
@@ -209,6 +210,7 @@ final class AppSettings: ObservableObject {
     }
     @Published var showCapsule: Bool = true { didSet { d.set(showCapsule, forKey: Key.showCapsule) } }
     @Published var capsuleStyle: CapsuleStyle = .alien { didSet { d.set(capsuleStyle.rawValue, forKey: Key.capsuleStyle) } }
+    @Published var capsuleDockEdge: CapsuleDockEdge = .trailing { didSet { d.set(capsuleDockEdge.rawValue, forKey: Key.capsuleDockEdge) } }
     @Published var petRoaming: Bool = true { didSet { d.set(petRoaming, forKey: Key.petRoaming) } }
     @Published var petChatter: Bool = true { didSet { d.set(petChatter, forKey: Key.petChatter) } }
     @Published var petVoiceEnabled: Bool = true { didSet { d.set(petVoiceEnabled, forKey: Key.petVoice) } }
@@ -305,6 +307,7 @@ final class AppSettings: ObservableObject {
             customSelectionActions = decoded
         }
         capsuleStyle = d.string(forKey: Key.capsuleStyle).flatMap(CapsuleStyle.init(rawValue:)) ?? .alien
+        capsuleDockEdge = d.string(forKey: Key.capsuleDockEdge).flatMap(CapsuleDockEdge.init(rawValue:)) ?? .trailing
     }
 
     // MARK: - Derived
@@ -480,6 +483,19 @@ enum CapsuleStyle: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .alien: return "外星人宠物"
         case .pill: return "极简胶囊"
+        }
+    }
+}
+
+enum CapsuleDockEdge: String, Codable, CaseIterable, Identifiable, Sendable {
+    case trailing
+    case leading
+
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .trailing: return "屏幕右侧"
+        case .leading: return "屏幕左侧"
         }
     }
 }

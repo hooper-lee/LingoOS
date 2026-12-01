@@ -88,6 +88,14 @@ private struct GeneralTab: View {
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 240)
                 .disabled(!settings.showCapsule)
+                Picker("吸附位置", selection: $settings.capsuleDockEdge) {
+                    ForEach(CapsuleDockEdge.allCases) { edge in
+                        Text(edge.displayName).tag(edge)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 240)
+                .disabled(!settings.showCapsule || settings.capsuleStyle != .pill)
                 Toggle("允许宠物空闲时自动漫游", isOn: $settings.petRoaming)
                     .disabled(!settings.showCapsule || settings.capsuleStyle != .alien)
                 Toggle("允许宠物空闲时自言自语", isOn: $settings.petChatter)
@@ -104,7 +112,7 @@ private struct GeneralTab: View {
                     Text("空闲 \(Int(settings.petChatterDelayMinutes)) 分钟后开始说话")
                 }
                 .disabled(!settings.showCapsule || settings.capsuleStyle != .alien || !settings.petChatter)
-                Text("可切换「外星人宠物」或类似网页小条的「极简胶囊」（也可在浮窗上右键直接切换）。")
+                Text("可切换「外星人宠物」或吸附在屏幕左/右边缘的「极简胶囊」（支持拖动贴边或右键直接切换）。")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("翻译完成后自动打开主窗口", isOn: $settings.showPanelAutomatically)
                 HStack {

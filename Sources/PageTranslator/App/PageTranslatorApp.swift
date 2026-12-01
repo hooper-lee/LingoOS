@@ -79,6 +79,9 @@ enum LingoOSMain {
                 let expanded = surface.contains("expanded")
                 let pill = surface.contains("pill")
                 AppSettings.shared.capsuleStyle = pill ? .pill : .alien
+                if pill {
+                    AppSettings.shared.capsuleDockEdge = surface.contains("left") ? .leading : .trailing
+                }
                 if surface.contains("busy") {
                     _ = QuickActionStatus.shared.begin("正在翻译", detail: "正在理解当前内容…")
                 } else if surface.contains("ready") {

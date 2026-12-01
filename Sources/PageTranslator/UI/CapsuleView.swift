@@ -45,6 +45,7 @@ struct CapsuleView: View {
         .tint(LingoTheme.accent)
         .animation(.spring(response: 0.30, dampingFraction: 0.84), value: state.capsuleExpanded)
         .animation(.spring(response: 0.25, dampingFraction: 0.86), value: settings.capsuleStyle)
+        .animation(.spring(response: 0.25, dampingFraction: 0.86), value: settings.capsuleDockEdge)
     }
 
     private var expandedCapsule: some View {
@@ -240,8 +241,108 @@ struct CapsuleView: View {
     }
 }
 
+private func edgeDockOpenPath(in rect: CGRect, dockEdge: CapsuleDockEdge,
+                              filletX: CGFloat = 18, filletY: CGFloat = 22, outerRadius: CGFloat = 22) -> Path {
+    let k: CGFloat = 0.55228475
+    let fx = min(filletX, rect.width * 0.42)
+    let fy = min(filletY, rect.height * 0.22)
+    let rOut = min(outerRadius, rect.width - fx, (rect.height - fy * 2) * 0.45)
+
+    func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        let mappedX = dockEdge == .trailing ? rect.minX + x : rect.maxX - x
+        return CGPoint(x: mappedX, y: rect.minY + y)
+    }
+
+    let w = rect.width
+    let h = rect.height
+    var path = Path()
+    // Start at top tip flush with screen edge, tangent vertical going down.
+    path.move(to: pt(w, 0))
+    // Concave top fillet into the tab body.
+    path.addCurve(
+        to: pt(w - fx, fy),
+        control1: pt(w, fy * k),
+        control2: pt(w - fx * (1 - k), fy)
+    )
+    // Short horizontal bridge + convex outer top corner.
+    path.addLine(to: pt(rOut, fy))
+    path.addCurve(
+        to: pt(0, fy + rOut),
+        control1: pt(rOut * (1 - k), fy),
+        control2: pt(0, fy + rOut * (1 - k))
+    )
+    // Straight inward edge.
+    path.addLine(to: pt(0, h - fy - rOut))
+    // Convex outer bottom corner + horizontal bridge.
+    path.addCurve(
+        to: pt(rOut, h - fy),
+        control1: pt(0, h - fy - rOut * (1 - k)),
+        control2: pt(rOut * (1 - k), h - fy)
+    )
+    path.addLine(to: pt(w - fx, h - fy))
+    // Concave bottom fillet back out to screen edge.
+    path.addCurve(
+        to: pt(w, h),
+        control1: pt(w - fx * (1 - k), h - fy),
+        control2: pt(w, h - fy * k)
+    )
+    return path
+}
+
+private struct EdgeDockTabShape: Shape {
+    let dockEdge: CapsuleDockEdge
+    var filletX: CGFloat = 18
+    var filletY: CGFloat = 22
+    var outerRadius: CGFloat = 22
+
+    func path(in rect: CGRect) -> Path {
+        var path = edgeDockOpenPath(in: rect, dockEdge: dockEdge, filletX: filletX, filletY: filletY, outerRadius: outerRadius)
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct EdgeDockBorderPath: Shape {
+    let dockEdge: CapsuleDockEdge
+    var filletX: CGFloat = 18
+    var filletY: CGFloat = 22
+    var outerRadius: CGFloat = 22
+
+    func path(in rect: CGRect) -> Path {
+        edgeDockOpenPath(in: rect, dockEdge: dockEdge, filletX: filletX, filletY: filletY, outerRadius: outerRadius)
+    }
+}
+
+private struct EdgeDockActionButton<Content: View>: View {
+    let tooltip: String
+    let onDrag: () -> Void
+    let onClick: () -> Void
+    @ViewBuilder let content: (_ hovered: Bool) -> Content
+
+    @State private var buttonHovered = false
+
+    var body: some View {
+        content(buttonHovered)
+            .allowsHitTesting(false)
+            .overlay(
+                FloatingPanelDragHandle(
+                    onDrag: onDrag,
+                    onClick: onClick,
+                    onHover: { inside in
+                        withAnimation(.easeOut(duration: 0.12)) { buttonHovered = inside }
+                    },
+                    immediateClick: true,
+                    cursor: .pointingHand
+                )
+            )
+            .help(tooltip)
+    }
+}
+
 private struct CapsulePillCompact: View {
+    @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var realtime = RealtimeVoiceController.shared
+    @ObservedObject private var target = TargetMonitor.shared
     let appName: String
     let kind: TargetMonitor.Kind
     let contextTitle: String
@@ -251,89 +352,175 @@ private struct CapsulePillCompact: View {
 
     @State private var hovered = false
 
-    private var dotColor: Color {
-        if realtime.isActive { return .red }
-        if busy { return LingoTheme.accent }
+    private static let tabWidth: CGFloat = 50
+    private static let shadowGutter: CGFloat = CapsuleController.pillSize.width - tabWidth
+
+    private var dockEdge: CapsuleDockEdge { settings.capsuleDockEdge }
+
+    private var dotColor: Color? {
+        guard !busy else { return nil }
         switch phase {
         case .ready: return .green
         case .failed: return .orange
-        default: return LingoTheme.accent
+        default: return nil
         }
     }
 
-    private var subLabel: String {
-        if realtime.isActive { return "对话中" }
-        if busy { return "处理中" }
-        switch kind {
-        case .web: return "网页"
-        case .document: return "文档"
-        case .application: return "翻译"
+    private func snapToEdge() {
+        CapsuleController.shared.snapPillToScreenEdge(animated: true)
+    }
+
+    private var tabBody: some View {
+        let shape = EdgeDockTabShape(dockEdge: dockEdge)
+        let border = EdgeDockBorderPath(dockEdge: dockEdge)
+        let tabHeight = CapsuleController.pillSize.height
+        let contextName = contextTitle.isEmpty ? appName : contextTitle
+        let iconOffsetX: CGFloat = dockEdge == .trailing ? 2 : -2
+
+        return VStack(spacing: 0) {
+            FloatingPanelDragHandle(
+                onDrag: snapToEdge,
+                onClick: {},
+                immediateClick: true,
+                cursor: .openHand
+            )
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            .help("按住拖动可吸附屏幕左/右侧")
+
+            EdgeDockActionButton(
+                tooltip: "\(target.translateTitle)（\(contextName.isEmpty ? "当前窗口" : contextName)）· 按住可拖动贴边",
+                onDrag: snapToEdge,
+                onClick: LingoActions.contextualTranslation
+            ) { itemHovered in
+                ZStack(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(red: 0.25, green: 0.56, blue: 1.0), Color(red: 0.29, green: 0.36, blue: 0.96)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 34, height: 34)
+                        .overlay {
+                            if busy {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .colorScheme(.dark)
+                            } else {
+                                Image(systemName: "translate")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .shadow(color: LingoTheme.accent.opacity(itemHovered ? 0.38 : 0.22), radius: 4, y: 1.5)
+                    if let dotColor {
+                        Circle()
+                            .fill(dotColor)
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.25))
+                            .offset(x: 1, y: 1)
+                    }
+                }
+                .scaleEffect(itemHovered ? 1.07 : 1.0)
+                .offset(x: iconOffsetX)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .contentShape(Rectangle())
+            }
+
+            EdgeDockActionButton(
+                tooltip: "\(realtime.actionTitle) · 按住可拖动贴边",
+                onDrag: snapToEdge,
+                onClick: {
+                    PetVoiceSpeaker.shared.stop()
+                    realtime.toggle()
+                }
+            ) { itemHovered in
+                Circle()
+                    .fill(
+                        realtime.isActive
+                            ? LinearGradient(colors: [Color.red, Color(red: 0.85, green: 0.18, blue: 0.22)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                            : LinearGradient(colors: [Color(red: 0.56, green: 0.34, blue: 0.98), Color(red: 0.42, green: 0.24, blue: 0.92)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+                    .frame(width: 34, height: 34)
+                    .overlay {
+                        Image(systemName: realtime.isActive ? "stop.fill" : "mic.fill")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .shadow(color: (realtime.isActive ? Color.red : Color(red: 0.48, green: 0.28, blue: 0.95)).opacity(itemHovered ? 0.40 : 0.22), radius: 4, y: 1.5)
+                    .scaleEffect(itemHovered ? 1.07 : 1.0)
+                    .offset(x: iconOffsetX)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
+            }
+
+            EdgeDockActionButton(
+                tooltip: "展开 LingoOS 快捷面板（总结、划词、输入、截图）· 按住可拖动贴边",
+                onDrag: snapToEdge,
+                onClick: onOpen
+            ) { itemHovered in
+                Circle()
+                    .fill(itemHovered ? Color.primary.opacity(0.09) : Color.clear)
+                    .frame(width: 28, height: 28)
+                    .overlay {
+                        Image(systemName: "plus")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .scaleEffect(itemHovered ? 1.06 : 1.0)
+                    .offset(x: iconOffsetX)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 38)
+                    .contentShape(Rectangle())
+            }
+
+            FloatingPanelDragHandle(
+                onDrag: snapToEdge,
+                onClick: {},
+                immediateClick: true,
+                cursor: .openHand
+            )
+            .frame(maxWidth: .infinity)
+            .frame(height: 30)
+            .help("按住拖动可吸附屏幕左/右侧")
         }
+        .frame(width: Self.tabWidth, height: tabHeight)
+        .background(
+            ZStack {
+                shape.fill(.regularMaterial)
+                shape.fill(Color(nsColor: .windowBackgroundColor).opacity(0.78))
+            }
+        )
+        .clipShape(shape)
+        .overlay(
+            border
+                .stroke(Color(nsColor: .separatorColor).opacity(hovered ? 0.55 : 0.30),
+                        style: StrokeStyle(lineWidth: 0.75, lineCap: .round, lineJoin: .round))
+        )
+        .shadow(
+            color: .black.opacity(hovered ? 0.16 : 0.10),
+            radius: 5,
+            x: dockEdge == .trailing ? -2 : 2,
+            y: 1
+        )
     }
 
     var body: some View {
-        HStack(spacing: 7) {
-            HStack(spacing: 6) {
-                if busy {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .frame(width: 10, height: 10)
-                } else {
-                    Circle()
-                        .fill(dotColor)
-                        .frame(width: 7, height: 7)
-                }
-                Text("LingoOS")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(subLabel)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+        HStack(spacing: 0) {
+            if dockEdge == .trailing {
+                Color.clear.frame(width: Self.shadowGutter)
+                tabBody
+            } else {
+                tabBody
+                Color.clear.frame(width: Self.shadowGutter)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .overlay(
-                FloatingPanelDragHandle(
-                    onDrag: { CapsuleController.shared.clampToVisibleScreen() },
-                    onClick: onOpen,
-                    immediateClick: true
-                )
-            )
-            .help((contextTitle.isEmpty ? appName : contextTitle) + " · 点击展开快捷栏，按住拖动")
-
-            Button {
-                PetVoiceSpeaker.shared.stop()
-                realtime.toggle()
-            } label: {
-                Image(systemName: realtime.isActive ? "stop.fill" : "mic.fill")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(realtime.isActive ? Color.white : LingoTheme.accent)
-                    .frame(width: 24, height: 24)
-                    .background(realtime.isActive ? Color.red : Color.primary.opacity(0.06), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .help(realtime.actionTitle)
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 7)
-        .frame(width: CapsuleController.pillSize.width - 8, height: CapsuleController.pillSize.height - 8)
-        .background(
-            ZStack {
-                Capsule(style: .continuous).fill(.ultraThickMaterial)
-                Capsule(style: .continuous).fill(Color(nsColor: .windowBackgroundColor).opacity(0.84))
-            }
-        )
-        .clipShape(Capsule(style: .continuous))
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(Color(nsColor: .separatorColor).opacity(hovered ? 0.85 : 0.65), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(hovered ? 0.20 : 0.14), radius: 5, y: 2)
-        .opacity(hovered || busy || realtime.isActive ? 1.0 : 0.90)
-        .padding(4)
+        .frame(width: CapsuleController.pillSize.width, height: CapsuleController.pillSize.height)
+        .opacity(hovered || busy || realtime.isActive ? 1.0 : 0.94)
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.14)) { hovered = inside }
         }
