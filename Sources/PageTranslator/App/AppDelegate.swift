@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         CapsuleController.shared.install()
         SelectionToolbarController.shared.install()
+        QuickTriggerMonitor.shared.install()
 
         MainWindowController.shared.show(pane: .home)
         WebSessionWatcher.shared.startMonitoring()
@@ -42,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RealtimeVoiceController.shared.stop()
         HotkeyCenter.shared.unregisterAll()
         SelectionToolbarController.shared.stop()
+        QuickTriggerMonitor.shared.stop()
     }
 
     /// The capsule and the main window are both optional surfaces; never quit when they close.
@@ -58,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             image?.size = NSSize(width: 18, height: 18)
             button.image = image
             button.imagePosition = .imageOnly
-            button.toolTip = "LingoOS · 单击打开完整工作台，右键打开快捷操作"
+            button.toolTip = "LingoOS · 单击打开快捷操作，右键打开完整工作台"
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.action = #selector(statusItemClicked(_:))
             button.target = self
@@ -67,8 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
-        guard NSApp.currentEvent?.type == .rightMouseUp else {
-            closeMenu(); MainWindowController.shared.show(pane: .home); return
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            closeMenu()
+            MainWindowController.shared.show(pane: .home)
+            return
         }
         if popover.isShown { popover.performClose(nil); return }
         popover.behavior = .transient
@@ -102,7 +106,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let editItem = NSMenuItem(); editItem.submenu = editMenu; mainMenu.addItem(editItem)
 
         let windowMenu = NSMenu(title: "窗口")
-        windowMenu.addItem(withTitle: "打开完整工作台", action: #selector(showWorkspace), keyEquivalent: "0")
+        windowMenu.addItem(withTitle: "工作台概览", action: #selector(showWorkspace), keyEquivalent: "0")
+        windowMenu.addItem(withTitle: "阅读与写作", action: #selector(showEditorPane), keyEquivalent: "1")
+        windowMenu.addItem(withTitle: "网页翻译", action: #selector(showWebsitesPane), keyEquivalent: "2")
+        windowMenu.addItem(withTitle: "文件翻译", action: #selector(showDocumentsPane), keyEquivalent: "3")
+        windowMenu.addItem(withTitle: "屏幕与应用", action: #selector(showScreenPane), keyEquivalent: "4")
+        windowMenu.addItem(withTitle: "AI 助手", action: #selector(showAIPane), keyEquivalent: "5")
+        windowMenu.addItem(withTitle: "实时字幕", action: #selector(showLivePane), keyEquivalent: "6")
+        windowMenu.addItem(.separator())
         windowMenu.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowMenu.addItem(.separator())
@@ -115,8 +126,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showWorkspace() { MainWindowController.shared.show(pane: .home) }
+    @objc func showEditorPane() { MainWindowController.shared.show(pane: .editor) }
+    @objc func showWebsitesPane() { MainWindowController.shared.show(pane: .websites) }
+    @objc func showDocumentsPane() { MainWindowController.shared.show(pane: .documents) }
+    @objc func showScreenPane() { MainWindowController.shared.show(pane: .screen) }
+    @objc func showAIPane() { MainWindowController.shared.show(pane: .ai) }
+    @objc func showLivePane() { MainWindowController.shared.show(pane: .live) }
 
     @objc func showAbout() {
+        AppState.shared.settingsTab = .permissions
         MainWindowController.shared.show(pane: .settings)
     }
 
@@ -145,6 +163,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                        id: "region") {
             MainActor.assumeIsolated { RegionOCRController.shared.start() }
         }
+        // ⌥⇧S: region pure OCR extract & copy
+        let okRegionExtract = center.register(HotkeySpec(keyCode: UInt32(kVK_ANSI_S),
+                                                         carbonModifiers: UInt32(optionKey | shiftKey)),
+                                              id: "regionOCRCopy") {
+            MainActor.assumeIsolated { RegionOCRController.shared.start(mode: .extractOnly) }
+        }
         // ⌥Enter: writing mode in the focused input box
         let okInput = center.register(HotkeySpec(keyCode: UInt32(kVK_Return),
                                                  carbonModifiers: UInt32(optionKey)),
@@ -167,7 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { SelectionCardController.shared.showForSelection() }
             }
         }
-        Log.info("hotkeys installed: panel=\(ok1) inject=\(ok2) ocr=\(ok3) summarize=\(ok4) region=\(okRegion) input=\(okInput)")
+        Log.info("hotkeys installed: panel=\(ok1) inject=\(ok2) ocr=\(ok3) summarize=\(ok4) region=\(okRegion) regionExtract=\(okRegionExtract) input=\(okInput)")
     }
 
     private func observeSettings() {

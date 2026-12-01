@@ -44,7 +44,7 @@ enum LingoOSMain {
                 controller.receiveTranscript(surface.contains("draft") ? "The project is" : "The project is going well. We will discuss the details tomorrow.")
                 if surface.contains("bar") {
                     view = AnyView(CaptionsBarView(controller: controller))
-                    size = NSSize(width: 760, height: 180)
+                    size = NSSize(width: 820, height: 240)
                 } else {
                     view = AnyView(LivePane(captions: controller).background(LingoTheme.canvas).tint(LingoTheme.accent))
                     size = NSSize(width: surface.contains("narrow") ? 620 : 1000, height: 850)
@@ -97,8 +97,38 @@ enum LingoOSMain {
                 model.editable = surface.contains("editable")
                 model.pinned = surface.contains("pinned")
                 model.appName = "公开示例"
+                if surface.contains("custom") {
+                    model.customActions = CustomSelectionAction.defaultActions
+                }
                 view = AnyView(SelectionToolbarView(model: model, onAction: { _ in }, onClose: {}))
-                size = SelectionToolbarController.size(editable: model.editable)
+                size = SelectionToolbarController.size(editable: model.editable, customCount: model.customActions.count)
+            } else if surface == "selection-dict" {
+                let model = SelectionCardModel(source: "ephemeral", operation: .translate, canWrite: false)
+                model.translation = "短暂的；转瞬即逝的"
+                model.targetLanguageCode = "zh-Hans"
+                model.targetDescription = "Safari · 原选区"
+                model.dictionaryEntry = DictionaryEntry(
+                    word: "ephemeral",
+                    phoneticUS: "/ɪˈfem.ər.əl/",
+                    phoneticUK: "/ɪˈfem.ər.əl/",
+                    definitions: [
+                        DictionaryEntry.Definition(partOfSpeech: "adj.", meanings: ["短暂的", "转瞬即逝的", "朝生暮死的"]),
+                        DictionaryEntry.Definition(partOfSpeech: "n.", meanings: ["寿命极短的事物"])
+                    ],
+                    phrases: [DictionaryEntry.Phrase(phrase: "ephemeral beauty", meaning: "转瞬即逝的美")],
+                    examples: [DictionaryEntry.Example(source: "Fame in the digital age is often ephemeral.", translation: "数字时代的名气往往转瞬即逝。")],
+                    synonyms: ["transient", "fleeting", "short-lived"],
+                    sourceLabel: "AI 词典"
+                )
+                model.showMultiEngine = true
+                model.engineComparisons = [
+                    .init(id: .apple, displayName: "Apple", state: .done("短暂的")),
+                    .init(id: .deepL, displayName: "DeepL", state: .done("转瞬即逝")),
+                    .init(id: .openAI, displayName: "LLM", state: .done("短暂的；转瞬即逝的"))
+                ]
+                model.state = .done
+                view = AnyView(SelectionCardView(model: model).environmentObject(AppState.shared).environmentObject(AppSettings.shared))
+                size = NSSize(width: 480, height: 620)
             } else if surface.hasPrefix("selection") {
                 let long = surface == "selection-long"
                 let editable = surface == "selection-editable" || surface == "selection-editing"
@@ -107,7 +137,12 @@ enum LingoOSMain {
                 model.translation = operation == .explain
                     ? "这句话强调开放与合作会扩大机会，并让更多人共同参与未来建设。"
                     : (long ? String(repeating: "已恢复并安装。胶囊现在支持：直接划词、输入、截图翻译；展开查看状态、错误和最近译文；复制译文，重新打开结果浮层。", count: 15) : "一个更加开放的世界，将创造更美好的未来。")
-                if operation == .translate { model.explanation = "这句话强调开放与合作如何创造共同的未来。" }
+                if operation == .summarize {
+                    model.isPageSummary = true
+                    model.translation = "一句话概括：LingoOS 是一款原生 macOS 翻译与阅读工具，支持网页原位翻译、文档阅读、划词、截图 OCR 与实时字幕。\n\n要点：\n- 零第三方运行时依赖，基于 SwiftUI、AppKit、Vision 与 Apple Translation 构建。\n- 网页与文档支持原文、悬停、双语、模糊学习与整页译文多种显示模式。\n- 仅本地模式严格使用离线 Apple 翻译，不向云端发送内容。"
+                } else if operation == .translate {
+                    model.explanation = "这句话强调开放与合作如何创造共同的未来。"
+                }
                 if surface.contains("chat") {
                     model.conversation = [
                         ExplanationMessage(role: .user, text: "这里的 open world 是技术语境吗？"),
@@ -115,14 +150,14 @@ enum LingoOSMain {
                     ]
                 }
                 model.targetLanguageCode = "zh-Hans"
-                model.targetDescription = "LingoOS-Office-check.docx · 原选区"
+                model.targetDescription = operation == .summarize ? "示例文档 · 页面总结" : "LingoOS-Office-check.docx · 原选区"
                 if editable { model.targetDescription = "原选区"; model.insertionTitle = "保留原文并插入" }
                 model.editingTranslation = surface == "selection-editing"
                 model.isHover = surface == "selection-hover"
                 if model.isHover { model.targetDescription = "LingoOS-Office-check.docx · 当前行（局部识别）"; model.explanation = nil }
                 model.state = .done
                 view = AnyView(SelectionCardView(model: model).environmentObject(AppState.shared).environmentObject(AppSettings.shared))
-                size = model.isHover ? NSSize(width: 400, height: 340) : operation == .explain ? NSSize(width: 500, height: 620) : NSSize(width: 460, height: 480)
+                size = model.isHover ? NSSize(width: 400, height: 340) : (operation == .explain || operation == .summarize) ? NSSize(width: 460, height: 620) : NSSize(width: 460, height: 480)
             } else if surface == "ocr" || surface == "ocr-long" || surface == "ocr-narrow" {
                 let lines = surface == "ocr" ? ["好想法，改变这个世界。"] :
                     ["已修复并安装：", String(repeating: "按住顶部标题栏可拖动浮层。长文本可滚动查看，底部按钮固定，窗口支持调整大小。", count: 12)]
@@ -133,9 +168,22 @@ enum LingoOSMain {
             } else if surface == "input" {
                 let model = ComposerModel(source: "这个项目进展顺利，我们下周见。")
                 model.output = "The project is going well. See you next week."
+                model.backTranslationTargetName = "简体中文"
+                model.backTranslation = "这个项目进展顺利。下周见。"
                 model.targetName = "英语"; model.state = .done
                 view = AnyView(ComposerCardView(model: model).environmentObject(AppSettings.shared))
-                size = NSSize(width: 420, height: 360)
+                size = NSSize(width: 420, height: 410)
+            } else if surface == "ocr-extract" {
+                let model = RegionResultModel(
+                    mode: .extractOnly,
+                    rawLines: [],
+                    sourceLines: ["First extracted paragraph with smart line unwrap.", "Second clean paragraph."],
+                    translatedLines: [],
+                    smartUnwrap: true,
+                    displayTab: .original
+                )
+                view = AnyView(RegionOCRResultPanelView(model: model, onClose: {}))
+                size = NSSize(width: 440, height: 260)
             } else if surface == "settings-backend" {
                 view = AnyView(BackendTab().environmentObject(AppSettings.shared))
                 size = NSSize(width: 860, height: 760)

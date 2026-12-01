@@ -8,18 +8,29 @@ final class RegionOCRController: NSObject, NSWindowDelegate {
 
     static let shared = RegionOCRController()
 
+    enum Mode: Sendable {
+        case translate
+        case extractOnly
+    }
+
     private var captureWindow: NSWindow?
     private var statusToken: UUID?
     private var ocrTask: Task<Void, Never>?
+    private var retranslateTask: Task<Void, Never>?
     private var resultPanel: NSPanel?
+    private var activeResultModel: RegionResultModel?
     private var dragStart: NSPoint?
     private var dragCurrent: NSPoint?
     private var selectionView: SelectionOverlayView?
+    private var currentMode: Mode = .translate
 
-    func start() {
+    func start(mode: Mode = .translate) {
         guard captureWindow == nil else { return }
         ocrTask?.cancel()
-        let id = QuickActionStatus.shared.begin("截图翻译", detail: "拖拽框选区域 · Esc 取消")
+        retranslateTask?.cancel()
+        currentMode = mode
+        let title = mode == .extractOnly ? "截图提字" : "截图翻译"
+        let id = QuickActionStatus.shared.begin(title, detail: "拖拽框选区域 · Tab 切换模式 · Esc 取消")
         statusToken = id
         guard Permissions.screenRecordingGranted else {
             QuickActionStatus.shared.fail(id, message: "需要屏幕录制权限，请授权后重新截图。")
@@ -42,6 +53,7 @@ final class RegionOCRController: NSObject, NSWindowDelegate {
         window.hasShadow = false
 
         let overlay = SelectionOverlayView()
+        overlay.hint = Self.overlayHint(for: mode)
         window.contentView = overlay
         selectionView = overlay
         window.makeKeyAndOrderFront(nil)
@@ -55,12 +67,26 @@ final class RegionOCRController: NSObject, NSWindowDelegate {
         }
     }
 
+    private static func overlayHint(for mode: Mode) -> String {
+        switch mode {
+        case .translate:
+            return "拖拽框选要翻译的区域　·　Tab 切换为仅提字　·　Esc 取消"
+        case .extractOnly:
+            return "拖拽框选要提取文字的区域（纯 OCR 自动复制）　·　Tab 切换为截图翻译　·　Esc 取消"
+        }
+    }
+
     private var monitor: Any?
 
     private func handle(event: NSEvent) -> NSEvent? {
         switch event.type {
         case .keyDown:
             if event.keyCode == 53 { cancel() }   // Esc
+            else if event.keyCode == 48 {         // Tab
+                currentMode = currentMode == .translate ? .extractOnly : .translate
+                selectionView?.hint = Self.overlayHint(for: currentMode)
+                selectionView?.needsDisplay = true
+            }
             return nil
         case .leftMouseDown:
             dragStart = NSEvent.mouseLocation
@@ -73,8 +99,9 @@ final class RegionOCRController: NSObject, NSWindowDelegate {
         case .leftMouseUp:
             let rect = currentRect()
             if rect.width > 24, rect.height > 24, let id = statusToken {
+                let mode = currentMode
                 cancel(restoreCapsule: false)
-                ocrTask = Task { await self.runOCR(rect: rect, token: id) }
+                ocrTask = Task { await self.runOCR(rect: rect, token: id, mode: mode) }
             } else { cancel() }
             return nil
         default:
@@ -103,24 +130,54 @@ final class RegionOCRController: NSObject, NSWindowDelegate {
         dragCurrent = nil
     }
 
-    private func runOCR(rect: CGRect, token: UUID) async {
+    private func runOCR(rect: CGRect, token: UUID, mode: Mode) async {
         let settings = AppSettings.shared
         do {
             let quartzRect = CGRect(x: rect.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - rect.maxY, width: rect.width, height: rect.height)
             try await Task.sleep(nanoseconds: 180_000_000)
-            let page = try await OCRCapture().capture(maxBlocks: settings.maxBlocks, region: quartzRect)
+            let rawLines = try await OCRCapture.captureLines(region: quartzRect)
             guard statusToken == token, !Task.isCancelled else { return }
             CapsuleController.shared.suspendedForCapture = false
             CapsuleController.shared.sync()
-            guard !page.texts.isEmpty else { throw CaptureError.providerUnavailable("选区内没有识别到文字，请重新框选。") }
-            let result = try await TranslateRouter.translate(texts: page.texts,
+            let smartUnwrap = settings.ocrSmartUnwrap
+            let sourceLines = OCRCapture.mergeLines(rawLines, smartUnwrap: smartUnwrap, minimumLength: 1)
+            guard !sourceLines.isEmpty else { throw CaptureError.providerUnavailable("选区内没有识别到文字，请重新框选。") }
+
+            if mode == .extractOnly {
+                let joined = sourceLines.joined(separator: "\n")
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(joined, forType: .string)
+                let model = RegionResultModel(
+                    mode: .extractOnly,
+                    rawLines: rawLines,
+                    sourceLines: sourceLines,
+                    translatedLines: [],
+                    smartUnwrap: smartUnwrap,
+                    displayTab: .original
+                )
+                showResult(model: model, at: rect)
+                QuickActionStatus.shared.finish(token, result: joined, detail: "已提取文字并复制到剪贴板") { [weak self] in
+                    self?.resultPanel?.orderFrontRegardless()
+                }
+                return
+            }
+
+            let result = try await TranslateRouter.translate(texts: sourceLines,
                                                              source: settings.sourceLanguage,
                                                              target: settings.targetLanguage,
                                                              preferred: settings.providerID,
                                                              fallbackToApple: settings.fallbackToApple,
                                                              config: settings.providerConfig)
             guard statusToken == token, !Task.isCancelled else { return }
-            showResult(lines: result.texts, at: rect)
+            let model = RegionResultModel(
+                mode: .translate,
+                rawLines: rawLines,
+                sourceLines: sourceLines,
+                translatedLines: result.texts,
+                smartUnwrap: smartUnwrap,
+                displayTab: .translated
+            )
+            showResult(model: model, at: rect)
             QuickActionStatus.shared.finish(token, result: result.texts.joined(separator: "\n")) { [weak self] in self?.resultPanel?.orderFrontRegardless() }
         } catch {
             guard statusToken == token, !Task.isCancelled else { return }
@@ -131,7 +188,82 @@ final class RegionOCRController: NSObject, NSWindowDelegate {
         }
     }
 
+    func toggleSmartUnwrap(for model: RegionResultModel) {
+        guard activeResultModel === model else { return }
+        AppSettings.shared.ocrSmartUnwrap = model.smartUnwrap
+        let newSource = OCRCapture.mergeLines(model.rawLines, smartUnwrap: model.smartUnwrap, minimumLength: 1)
+        model.sourceLines = newSource
+        if model.mode == .extractOnly {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(newSource.joined(separator: "\n"), forType: .string)
+        } else {
+            retranslate(model: model)
+        }
+    }
+
+    func translateExtracted(_ model: RegionResultModel) {
+        guard activeResultModel === model else { return }
+        model.mode = .translate
+        model.displayTab = .translated
+        retranslate(model: model)
+    }
+
+    private func retranslate(model: RegionResultModel) {
+        retranslateTask?.cancel()
+        guard !model.sourceLines.isEmpty else { return }
+        model.translating = true
+        model.error = nil
+        let settings = AppSettings.shared
+        let source = model.sourceLines
+        let sourceLang = settings.sourceLanguage
+        let targetLang = settings.targetLanguage
+        let preferred = settings.providerID
+        let fallback = settings.fallbackToApple
+        let config = settings.providerConfig
+        retranslateTask = Task { [weak self, weak model] in
+            do {
+                let result = try await TranslateRouter.translate(
+                    texts: source,
+                    source: sourceLang,
+                    target: targetLang,
+                    preferred: preferred,
+                    fallbackToApple: fallback,
+                    config: config
+                )
+                guard let self, let model, !Task.isCancelled, self.activeResultModel === model else { return }
+                model.translatedLines = result.texts
+                model.translating = false
+            } catch {
+                guard let self, let model, !Task.isCancelled, self.activeResultModel === model else { return }
+                model.error = error.localizedDescription
+                model.translating = false
+            }
+        }
+    }
+
+    private func showResult(model: RegionResultModel, at rect: CGRect) {
+        activeResultModel = model
+        let panel = resultPanel ?? makeResultPanel()
+        (panel.contentViewController as? NSHostingController<AnyView>)?.rootView =
+            AnyView(RegionOCRResultPanelView(model: model) { [weak self] in
+                self?.retranslateTask?.cancel()
+                self?.activeResultModel = nil
+                self?.resultPanel?.orderOut(nil)
+            })
+        let sizingLines = model.mode == .extractOnly ? model.sourceLines : model.translatedLines
+        let center = NSPoint(x: rect.midX, y: rect.midY)
+        let visible = NSScreen.screens.first(where: { $0.frame.contains(center) })?.visibleFrame
+            ?? NSScreen.screens.first(where: { $0.frame.intersects(rect) })?.visibleFrame
+            ?? NSScreen.main?.visibleFrame ?? rect
+        var frame = Self.resultFrame(lines: sizingLines, region: rect, visible: visible)
+        frame.size.height = min(max(frame.height, 220), visible.height)
+        panel.setFrame(frame, display: true)
+        panel.orderFrontRegardless()
+        resultPanel = panel
+    }
+
     private func showResult(lines: [String], at rect: CGRect) {
+        activeResultModel = nil
         let panel = resultPanel ?? makeResultPanel()
         (panel.contentViewController as? NSHostingController<AnyView>)?.rootView =
             AnyView(RegionResultView(lines: lines) { [weak self] in self?.resultPanel?.orderOut(nil) })
@@ -180,8 +312,58 @@ final class RegionOCRController: NSObject, NSWindowDelegate {
         panel.hasShadow = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
-        panel.contentViewController = NSHostingController(rootView: AnyView(EmptyView()))
+        panel.delegate = self
+        let host = NSHostingController(rootView: AnyView(EmptyView()))
+        host.sizingOptions = []
+        panel.contentViewController = host
         return panel
+    }
+}
+
+@MainActor
+final class RegionResultModel: ObservableObject {
+    enum DisplayTab: String, CaseIterable, Identifiable {
+        case translated = "译文"
+        case bilingual = "双语"
+        case original = "原文"
+        var id: String { rawValue }
+    }
+
+    @Published var mode: RegionOCRController.Mode
+    let rawLines: [OCRCapture.OCRLine]
+    @Published var sourceLines: [String]
+    @Published var translatedLines: [String]
+    @Published var smartUnwrap: Bool
+    @Published var displayTab: DisplayTab
+    @Published var isPinned = false
+    @Published var translating = false
+    @Published var error: String?
+
+    init(mode: RegionOCRController.Mode,
+         rawLines: [OCRCapture.OCRLine],
+         sourceLines: [String],
+         translatedLines: [String],
+         smartUnwrap: Bool,
+         displayTab: DisplayTab) {
+        self.mode = mode
+        self.rawLines = rawLines
+        self.sourceLines = sourceLines
+        self.translatedLines = translatedLines
+        self.smartUnwrap = smartUnwrap
+        self.displayTab = displayTab
+    }
+
+    var copyPayload: String {
+        switch (mode, displayTab) {
+        case (.extractOnly, _), (_, .original):
+            return sourceLines.joined(separator: "\n")
+        case (_, .translated):
+            return translatedLines.joined(separator: "\n")
+        case (_, .bilingual):
+            return zip(sourceLines, translatedLines)
+                .map { "\($0.0)\n\($0.1)" }
+                .joined(separator: "\n\n")
+        }
     }
 }
 
@@ -235,40 +417,195 @@ struct RegionResultView: View {
     var icon = "text.viewfinder"
     var copyTitle = "复制译文"
     let onClose: () -> Void
+    @State private var isPinned = false
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                FloatingPanelDragArea(title: title, icon: icon)
+            HStack(spacing: 8) {
+                FloatingPanelDragArea(title: title, icon: icon, onDrag: { isPinned = true })
+                Button { isPinned.toggle() } label: {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .buttonStyle(MacIconButtonStyle(active: isPinned))
+                .help(isPinned ? "已固定" : "固定浮层")
                 Button(action: onClose) {
-                    Image(systemName: "xmark").frame(width: 24, height: 28)
-                }.buttonStyle(.plain).help("关闭结果浮层")
-            }.padding(.horizontal, 14).padding(.vertical, 7)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .buttonStyle(MacIconButtonStyle())
+                .help("关闭结果浮层")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+
             Divider()
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                         Text(line)
-                            .font(.system(size: 14, weight: .medium)).lineSpacing(3)
+                            .font(.body.weight(.medium))
+                            .lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
             Divider()
+
             HStack {
-                Text("可滚动查看 · 拖动边缘调整大小").font(.system(size: 10)).foregroundStyle(.secondary)
                 Spacer()
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
-                } label: { Label(copyTitle, systemImage: "doc.on.doc").font(.system(size: 11)) }
-                    .buttonStyle(.borderless).disabled(lines.isEmpty)
-            }.padding(12)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.10)))
+                CopyActionButton(title: copyTitle, style: .bordered, font: .callout) {
+                    lines.joined(separator: "\n")
+                }
+                .disabled(lines.isEmpty)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .floatingPanelShell(cornerRadius: 14)
+    }
+}
+
+struct RegionOCRResultPanelView: View {
+    @ObservedObject var model: RegionResultModel
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                FloatingPanelDragArea(
+                    title: model.mode == .extractOnly ? "截图提字（已复制）" : "截图翻译",
+                    icon: model.mode == .extractOnly ? "doc.viewfinder" : "text.viewfinder",
+                    onDrag: { model.isPinned = true }
+                )
+                if model.mode == .translate {
+                    Picker("显示", selection: $model.displayTab) {
+                        ForEach(RegionResultModel.DisplayTab.allCases) { tab in
+                            Text(tab.rawValue).tag(tab)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 144)
+                }
+                Button { model.isPinned.toggle() } label: {
+                    Image(systemName: model.isPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .buttonStyle(MacIconButtonStyle(active: model.isPinned))
+                .help(model.isPinned ? "已固定浮层" : "固定结果浮层")
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .buttonStyle(MacIconButtonStyle())
+                .help("关闭结果浮层")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if model.translating {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("正在重新翻译…").font(.callout).foregroundStyle(.secondary)
+                        }
+                    } else if let error = model.error {
+                        Text(error).font(.callout).foregroundStyle(.orange)
+                    }
+
+                    if model.mode == .extractOnly || model.displayTab == .original {
+                        ForEach(Array(model.sourceLines.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(.body.weight(.medium))
+                                .lineSpacing(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } else if model.displayTab == .translated {
+                        ForEach(Array(model.translatedLines.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(.body.weight(.medium))
+                                .lineSpacing(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } else {
+                        ForEach(0..<max(model.sourceLines.count, model.translatedLines.count), id: \.self) { index in
+                            VStack(alignment: .leading, spacing: 4) {
+                                if index < model.sourceLines.count {
+                                    Text(model.sourceLines[index])
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .textSelection(.enabled)
+                                }
+                                if index < model.translatedLines.count {
+                                    Text(model.translatedLines[index])
+                                        .font(.body.weight(.medium))
+                                        .lineSpacing(3)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .textSelection(.enabled)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            if index + 1 < max(model.sourceLines.count, model.translatedLines.count) {
+                                Divider()
+                            }
+                        }
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Divider()
+
+            HStack(spacing: 8) {
+                Toggle("智能合并断行", isOn: $model.smartUnwrap)
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                    .onChange(of: model.smartUnwrap) { _, _ in
+                        RegionOCRController.shared.toggleSmartUnwrap(for: model)
+                    }
+
+                Spacer()
+
+                if model.mode == .extractOnly {
+                    Button("翻译文字") {
+                        RegionOCRController.shared.translateExtracted(model)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.sourceLines.isEmpty)
+                }
+
+                CopyActionButton(
+                    title: model.mode == .extractOnly ? "复制全文" : "复制",
+                    style: .bordered,
+                    font: .callout
+                ) {
+                    model.copyPayload
+                }
+                .disabled(model.copyPayload.isEmpty)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .floatingPanelShell(cornerRadius: 14)
     }
 }

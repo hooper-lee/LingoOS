@@ -50,10 +50,11 @@ final class TargetMonitor: ObservableObject {
     func refresh() { tick() }
 
     private func tick() {
-        let selfBundle = Bundle.main.bundleIdentifier
         let front = NSWorkspace.shared.frontmostApplication
         let target: NSRunningApplication? =
-            (front?.bundleIdentifier != selfBundle) ? front : LastActiveAppTracker.shared.last
+            (front.map { $0.activationPolicy == .regular && LastActiveAppTracker.isUserFacingApp($0) } == true)
+            ? front
+            : LastActiveAppTracker.shared.last
         // When we ourselves are frontmost (e.g. the expanded capsule is key) keep the previous
         // target instead of flashing "无前台应用".
         guard let target, !target.isTerminated else { appName = ""; windowTitle = ""; documentName = nil; kind = .application; return }

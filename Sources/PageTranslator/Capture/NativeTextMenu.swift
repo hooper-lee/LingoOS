@@ -2,8 +2,14 @@ import AppKit
 
 /// Uses the host's standard editing action without sending global keyboard shortcuts.
 enum NativeTextMenu {
-    enum Action: String { case copy, paste
-        var key: String { self == .copy ? "c" : "v" }
+    enum Action: String { case copy, paste, selectAll
+        var key: String {
+            switch self {
+            case .copy: return "c"
+            case .paste: return "v"
+            case .selectAll: return "a"
+            }
+        }
     }
 
     static func item(_ action: Action, in app: NSRunningApplication) -> AXUIElement? {

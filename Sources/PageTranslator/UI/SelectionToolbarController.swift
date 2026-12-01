@@ -119,12 +119,15 @@ final class SelectionToolbarController {
         // selection alone only shows this toolbar. The document reading/navigation panel is
         // opened explicitly from the pet bubble or a document action.
         OfficeReadingController.shared.pauseForSelection()
-        snapshot = selection; model.editable = selection.canWrite; model.appName = selection.appName
+        snapshot = selection
+        model.editable = selection.canWrite
+        model.appName = selection.appName
+        model.customActions = AppSettings.shared.customSelectionActions.filter(\.enabled)
         let panel = ensurePanel()
         let anchor = selection.bounds.map { CGPoint(x: $0.midX, y: $0.minY) } ?? point
         let screen = NSScreen.screens.first(where: { $0.frame.contains(anchor) }) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let size = Self.size(editable: selection.canWrite)
+        let size = Self.size(editable: selection.canWrite, customCount: model.customActions.count)
         if !model.pinned {
             panel.setFrame(Self.frame(near: anchor, size: size, visible: visible,
                                       preferAbove: selection.clipboardCandidate != nil), display: true)
@@ -134,6 +137,31 @@ final class SelectionToolbarController {
                                       size: size, visible: pinnedScreen), display: true)
         }
         panel.orderFrontRegardless()
+    }
+    func performCustom(_ custom: CustomSelectionAction) {
+        guard let snapshot else { return }
+        if snapshot.officeCandidate != nil || snapshot.clipboardCandidate != nil {
+            panel?.orderOut(nil)
+            let token = QuickActionStatus.shared.begin("读取 \(snapshot.appName) 选区", detail: "正在读取当前选中文字…")
+            pending = Task { @MainActor in
+                do {
+                    let captured: SelectionSnapshot
+                    if let candidate = snapshot.officeCandidate { captured = try await candidate.capture() }
+                    else if let candidate = snapshot.clipboardCandidate { captured = try await candidate.capture() }
+                    else { return }
+                    try Task.checkCancellation()
+                    QuickActionStatus.shared.cancel(token)
+                    SelectionCardController.shared.performCustom(snapshot: captured, customAction: custom)
+                } catch {
+                    if Task.isCancelled { QuickActionStatus.shared.cancel(token); return }
+                    QuickActionStatus.shared.fail(token, message: error.localizedDescription)
+                    AppState.shared.capsuleExpanded = true; CapsuleController.shared.sync()
+                }
+            }
+            return
+        }
+        panel?.orderOut(nil)
+        SelectionCardController.shared.performCustom(snapshot: snapshot, customAction: custom)
     }
     func perform(_ action: SelectionAction) {
         if OfficeReadingController.shared.hasSelection {
@@ -175,7 +203,13 @@ final class SelectionToolbarController {
     }
     func hide() { panel?.orderOut(nil); snapshot = nil; model.pinned = false }
     func dismissIfUnpinned() { if !model.pinned { hide() } }
-    static func size(editable: Bool) -> CGSize { CGSize(width: editable ? 562 : 424, height: 46) }
+    static func size(editable: Bool, customCount: Int = 0) -> CGSize {
+        let base: CGFloat = editable ? 562 : 424
+        guard customCount > 0 else { return CGSize(width: base, height: 46) }
+        let inlineWidth = CGFloat(min(2, customCount)) * 88
+        let overflowWidth: CGFloat = customCount > 2 ? 34 : 0
+        return CGSize(width: base + 12 + inlineWidth + overflowWidth, height: 46)
+    }
     private func ensurePanel() -> NSPanel {
         if let panel { return panel }
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 424, height: 46),
@@ -187,7 +221,12 @@ final class SelectionToolbarController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
         panel.contentViewController = NSHostingController(rootView:
-            SelectionToolbarView(model: model, onAction: { [weak self] in self?.perform($0) }, onClose: { [weak self] in self?.hide() }))
+            SelectionToolbarView(
+                model: model,
+                onAction: { [weak self] in self?.perform($0) },
+                onCustomAction: { [weak self] in self?.performCustom($0) },
+                onClose: { [weak self] in self?.hide() }
+            ))
         self.panel = panel
         return panel
     }

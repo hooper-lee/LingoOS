@@ -5,75 +5,221 @@ struct HomePane: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var settings: AppSettings
     @ObservedObject private var overlay = GlobalOverlayController.shared
+    @ObservedObject private var history = TranslationHistoryStore.shared
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("YOUR MAC, IN YOUR LANGUAGE.").font(.system(size: 10, weight: .semibold)).tracking(2.5).foregroundStyle(LingoTheme.accent)
-                        Text("让整个 Mac，\n都说你的语言。").font(.system(size: 34, weight: .bold)).lineSpacing(6)
-                        Text("看到哪里，翻译哪里。写下想法，自然表达。")
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
-                        HStack(spacing: 10) {
-                            Button { TextWorkspaceModel.shared.mode = .read; state.mainPane = .editor } label: { Label("开始体验翻译", systemImage: "character.bubble") }
-                                .buttonStyle(.borderedProminent).controlSize(.large)
-                            Text("输入内容 → 翻译 → 使用结果").font(.system(size: 11)).foregroundStyle(.secondary)
-                        }.padding(.top, 8)
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .center, spacing: 16) {
+                    LingoMark(size: 48)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("LingoOS")
+                            .font(.title.weight(.semibold))
+                        Text("原生划词翻译、网页对照、文档阅读与实时语音理解。")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    ZStack {
-                        Circle().fill(LingoTheme.accent.opacity(0.045)).frame(width: 194, height: 194)
-                        Circle().stroke(LingoTheme.accent.opacity(0.10), lineWidth: 1).frame(width: 158, height: 158)
-                        LingoMark(size: 94).rotationEffect(.degrees(-8)).shadow(color: LingoTheme.accent.opacity(0.22), radius: 24, y: 14)
-                        Text("Hello, 世界").font(.system(size: 12, weight: .medium)).padding(.horizontal, 13).padding(.vertical, 9)
-                            .background(.regularMaterial, in: Capsule()).offset(x: 18, y: 67)
-                    }.frame(width: 215)
-                }.padding(26).frame(maxWidth: .infinity)
-                    .background(LinearGradient(colors: [LingoTheme.accent.opacity(0.045), Color.purple.opacity(0.025)], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 20))
-                HStack {
-                    Text("在每一种场景，自在表达").font(.system(size: 15, weight: .semibold))
-                    Spacer()
-                    Text("READ  /  WRITE  /  TRANSLATE").font(.system(size: 9, weight: .medium)).tracking(1.5).foregroundStyle(.tertiary)
+                    HStack(spacing: 8) {
+                        Button {
+                            state.mainPane = .settings
+                        } label: {
+                            Label("偏好设置", systemImage: "gearshape")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+
+                        Button {
+                            TextWorkspaceModel.shared.mode = .read
+                            state.mainPane = .editor
+                        } label: {
+                            Label("开始翻译", systemImage: "character.bubble")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                    }
                 }
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
-                    feature("划词与替换", "选中文字，即刻看懂\n译文一键替换或插入", "cursorarrow", "阅读模式", settings.hotkeyPanel.displayString) { TextWorkspaceModel.shared.mode = .read; state.mainPane = .editor }
-                    feature("输入翻译", "用中文写出地道外语\n自然、商务、礼貌等五种语气", "square.and.pencil", "写作模式", "⌥↩") { TextWorkspaceModel.shared.mode = .write; state.mainPane = .editor }
-                    feature("网页原生翻译", "原文、双语、悬停自由切换\n记住网站，自动翻译新内容", "globe", "网页模式", "") { state.mainPane = .websites }
-                    feature("截图翻译", "框选图片、游戏或远程桌面\n识别文字，原处查看译文", "viewfinder", "OCR 模式", "⌥S") { state.mainPane = .screen }
-                    feature("文档阅读与编辑", "WPS 选区预览、确认写回\n悬停阅读，按需导出译本", "doc.text", "文档模式", "") { state.mainPane = .documents }
-                    feature("AI 理解", "解释、总结、润色与回复\n结合术语，理解真正含义", "sparkles", "AI 增强", "") { state.mainPane = .ai }
+                .lingoCard(padding: 20)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("常用场景")
+                        .font(.headline)
+
+                    LazyVGrid(columns: [
+                        GridItem(.flexible(), spacing: 12),
+                        GridItem(.flexible(), spacing: 12),
+                        GridItem(.flexible(), spacing: 12)
+                    ], spacing: 12) {
+                        feature(
+                            "划词与替换",
+                            "选中任意应用文字，即刻翻译、解释或确认写回。",
+                            icon: "cursorarrow",
+                            key: settings.hotkeyPanel.displayString
+                        ) {
+                            TextWorkspaceModel.shared.mode = .read
+                            state.mainPane = .editor
+                        }
+                        feature(
+                            "输入翻译",
+                            "输入中文想法，按自然、商务、礼貌等语气地道输出。",
+                            icon: "square.and.pencil",
+                            key: "⌥↩"
+                        ) {
+                            TextWorkspaceModel.shared.mode = .write
+                            state.mainPane = .editor
+                        }
+                        feature(
+                            "网页原生翻译",
+                            "在原网页切换原文、悬停、双语对照与整页翻译。",
+                            icon: "globe",
+                            key: settings.hotkeyInject.displayString
+                        ) {
+                            state.mainPane = .websites
+                        }
+                        feature(
+                            "截图翻译",
+                            "框选图片、视频或远程桌面，本地 OCR 原处展示。",
+                            icon: "viewfinder",
+                            key: "⌥S"
+                        ) {
+                            state.mainPane = .screen
+                        }
+                        feature(
+                            "文档阅读与编辑",
+                            "WPS 可见页悬停阅读、选区替换及整份译本导出。",
+                            icon: "doc.text",
+                            key: ""
+                        ) {
+                            state.mainPane = .documents
+                        }
+                        feature(
+                            "AI 理解",
+                            "结合上下文与截图，进行解释、总结、润色与追问。",
+                            icon: "sparkles",
+                            key: ""
+                        ) {
+                            state.mainPane = .ai
+                        }
+                    }
                 }
+
                 HStack(spacing: 14) {
-                    Image(systemName: "rectangle.2.swap").font(.system(size: 23)).foregroundStyle(LingoTheme.accent)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("给当前应用，加一层双语字幕").font(.system(size: 13, weight: .semibold))
-                        Text(overlay.statusMessage).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Image(systemName: "rectangle.2.swap")
+                        .font(.title2)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 36, height: 36)
+                        .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("应用双语覆盖")
+                            .font(.headline)
+                        Text(overlay.statusMessage)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("打开屏幕与应用 →") { state.mainPane = .screen }.buttonStyle(.bordered)
-                }.lingoCard()
-                HStack {
-                    Label("按使用场景申请权限", systemImage: "lock.shield").font(.system(size: 10)).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("管理语言与翻译引擎 →") { state.mainPane = .settings }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(LingoTheme.accent)
+                    Button("前往屏幕与应用") {
+                        state.mainPane = .screen
+                    }
+                    .buttonStyle(.bordered)
                 }
-            }.padding(28)
+                .lingoCard()
+
+                if !history.entries.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Label("最近翻译", systemImage: "clock.arrow.circlepath")
+                                .font(.headline)
+                            Spacer()
+                            Button("清空") { history.clear() }
+                                .buttonStyle(.borderless)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(history.entries.prefix(5)) { item in
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(item.origin)
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(Color.accentColor)
+                                        Text("→ \(item.targetLanguageName)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text(item.translation)
+                                        .font(.callout.weight(.medium))
+                                        .lineLimit(2)
+                                    Text(item.source)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    TextWorkspaceModel.shared.mode = .read
+                                    TextWorkspaceModel.shared.load(source: item.source, output: item.translation)
+                                    state.mainPane = .editor
+                                }
+                                .help("点击载入「阅读与写作」")
+
+                                CopyActionButton(title: "复制", style: .hoverChip, font: .caption) {
+                                    item.translation
+                                }
+                            }
+                            .padding(.vertical, 4)
+                            if item.id != history.entries.prefix(5).last?.id {
+                                Divider()
+                            }
+                        }
+                    }
+                    .lingoCard()
+                }
+
+                HStack {
+                    Label("仅在使用对应场景时按需申请系统权限", systemImage: "lock.shield")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("管理语言与翻译引擎") {
+                        state.mainPane = .settings
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                }
+            }
+            .padding(24)
         }
     }
-    private func feature(_ title: String, _ text: String, _ icon: String, _ mode: String, _ key: String, action: @escaping () -> Void) -> some View {
+
+    private func feature(_ title: String, _ text: String, icon: String, key: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 13) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Image(systemName: icon).font(.system(size: 20)).foregroundStyle(LingoTheme.accent)
-                        .frame(width: 40, height: 40).background(LingoTheme.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
+                    Image(systemName: icon)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 32, height: 32)
+                        .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     Spacer()
-                    Text(key.isEmpty ? "↗" : key).font(.system(size: 11, design: .monospaced)).foregroundStyle(.tertiary)
+                    if !key.isEmpty {
+                        KeycapBadge(text: key)
+                    }
                 }
-                Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(.primary)
-                Text(text).font(.system(size: 11)).lineSpacing(5).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Text(mode).font(.system(size: 9, weight: .medium)).foregroundStyle(LingoTheme.accent.opacity(0.8))
-            }.frame(maxWidth: .infinity, alignment: .leading).lingoCard().contentShape(Rectangle())
-        }.buttonStyle(.plain)
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(text)
+                    .font(.caption)
+                    .lineSpacing(3)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
+            .lingoCard()
+        }
+        .buttonStyle(MacInteractiveCardButtonStyle())
     }
 }
 
@@ -106,6 +252,7 @@ struct HomePane: View {
     static func selection() { inContext { SelectionCardController.shared.showForSelection() } }
     static func writing() { inContext { InputComposerController.shared.start() } }
     static func ocr() { inContext { RegionOCRController.shared.start() } }
+    static func ocrExtractOnly() { inContext { RegionOCRController.shared.start(mode: .extractOnly) } }
     static func global() { inContext { GlobalOverlayController.shared.toggle() } }
     static func web() { inContext { AppState.shared.run(.inject, inCapsule: true) } }
     static func contextualTranslation() {

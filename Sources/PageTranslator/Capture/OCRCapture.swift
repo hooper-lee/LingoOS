@@ -13,7 +13,7 @@ struct OCRCapture: Sendable {
     /// Languages handed to `VNRecognizeTextRequest`. Order matters: Vision prefers earlier entries.
     private static let recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US", "ja-JP", "ko-KR"]
 
-    func capture(maxBlocks: Int, region: CGRect? = nil) async throws -> CapturedPage {
+    func capture(maxBlocks: Int, region: CGRect? = nil, smartUnwrap: Bool = true) async throws -> CapturedPage {
         let app = AppleScriptRunner.frontmostApp()
         let appName = app?.localizedName ?? "屏幕"
         let bundleID = app?.bundleIdentifier ?? ""
@@ -33,26 +33,8 @@ struct OCRCapture: Sendable {
             throw CaptureError.providerUnavailable("找不到可截屏的区域。")
         }
 
-        guard Permissions.screenRecordingGranted else {
-            Permissions.requestScreenRecording()
-            throw CaptureError.permissionMissing("""
-            需要「屏幕录制」权限才能对窗口截图做 OCR。
-            已在系统设置中打开对应面板，勾选 LingoOS 后重新启动本 App。
-            """)
-        }
-
-        let imagePath = FileManager.default.temporaryDirectory
-            .appendingPathComponent("pt-ocr-\(UUID().uuidString).png")
-        defer { try? FileManager.default.removeItem(at: imagePath) }
-
-        try await Self.screencapture(rect: rect, to: imagePath)
-
-        guard let image = Self.loadCGImage(at: imagePath) else {
-            throw CaptureError.providerUnavailable("截图读取失败。")
-        }
-
-        let lines = try await Self.ocr(image)
-        let paragraphs = Self.mergeIntoParagraphs(lines)
+        let lines = try await Self.captureLines(region: rect)
+        let paragraphs = Self.mergeLines(lines, smartUnwrap: smartUnwrap, minimumLength: region == nil ? 2 : 1)
 
         guard !paragraphs.isEmpty else {
             throw CaptureError.emptyContent(appName)
@@ -72,6 +54,28 @@ struct OCRCapture: Sendable {
             truncatedTotal: max(0, paragraphs.count - capped.count),
             partial: true
         )
+    }
+
+    static func captureLines(region rect: CGRect) async throws -> [OCRLine] {
+        guard Permissions.screenRecordingGranted else {
+            Permissions.requestScreenRecording()
+            throw CaptureError.permissionMissing("""
+            需要「屏幕录制」权限才能对窗口截图做 OCR。
+            已在系统设置中打开对应面板，勾选 LingoOS 后重新启动本 App。
+            """)
+        }
+
+        let imagePath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pt-ocr-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: imagePath) }
+
+        try await Self.screencapture(rect: rect, to: imagePath)
+
+        guard let image = Self.loadCGImage(at: imagePath) else {
+            throw CaptureError.providerUnavailable("截图读取失败。")
+        }
+
+        return try await Self.ocr(image)
     }
 
     /// Positioned OCR fallback for the global overlay. Coordinates use Quartz points.
@@ -172,7 +176,7 @@ struct OCRCapture: Sendable {
 
     // MARK: - OCR
 
-    private struct OCRLine {
+    struct OCRLine: Sendable {
         /// Normalised rect converted to top-left origin so that sorting reads naturally.
         var frame: CGRect
         var text: String
@@ -214,8 +218,39 @@ struct OCRCapture: Sendable {
         }
     }
 
-    /// Joins wrapped lines back into paragraphs using vertical gap + horizontal overlap.
-    private static func mergeIntoParagraphs(_ lines: [OCRLine]) -> [String] {
+    static func mergeLines(_ lines: [OCRLine], smartUnwrap: Bool, minimumLength: Int = 1) -> [String] {
+        guard !lines.isEmpty else { return [] }
+        guard smartUnwrap else {
+            return sortReadingOrder(lines, detectColumns: false)
+                .map { $0.text.replacingOccurrences(of: "\u{00a0}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { $0.count >= minimumLength }
+        }
+        return mergeIntoParagraphs(sortReadingOrder(lines, detectColumns: true), minimumLength: minimumLength)
+    }
+
+    private static func sortReadingOrder(_ lines: [OCRLine], detectColumns: Bool) -> [OCRLine] {
+        let baseCompare: (OCRLine, OCRLine) -> Bool = { lhs, rhs in
+            if abs(lhs.frame.minY - rhs.frame.minY) > 0.004 { return lhs.frame.minY < rhs.frame.minY }
+            return lhs.frame.minX < rhs.frame.minX
+        }
+        guard detectColumns, lines.count >= 4 else {
+            return lines.sorted(by: baseCompare)
+        }
+        let left = lines.filter { $0.frame.maxX <= 0.49 }
+        let right = lines.filter { $0.frame.minX >= 0.51 }
+        let spanningCount = lines.count - left.count - right.count
+        if left.count >= 2, right.count >= 2, Double(spanningCount) / Double(lines.count) < 0.2 {
+            let middle = lines.filter { !($0.frame.maxX <= 0.49) && !($0.frame.minX >= 0.51) }
+            let leftMinY = left.map(\.frame.minY).min() ?? 0
+            let header = middle.filter { $0.frame.minY < leftMinY - 0.005 }.sorted(by: baseCompare)
+            let footer = middle.filter { $0.frame.minY >= leftMinY - 0.005 }.sorted(by: baseCompare)
+            return header + left.sorted(by: baseCompare) + right.sorted(by: baseCompare) + footer
+        }
+        return lines.sorted(by: baseCompare)
+    }
+
+    /// Joins wrapped lines back into paragraphs using vertical gap, indent, punctuation, and hyphen de-wrapping.
+    private static func mergeIntoParagraphs(_ lines: [OCRLine], minimumLength: Int = 2) -> [String] {
         guard !lines.isEmpty else { return [] }
 
         let medianHeight = { () -> CGFloat in
@@ -226,7 +261,8 @@ struct OCRCapture: Sendable {
 
         struct Group {
             var last: OCRLine
-            var parts: [String]
+            var maxWidth: CGFloat
+            var text: String
         }
 
         var groups: [Group] = []
@@ -236,24 +272,57 @@ struct OCRCapture: Sendable {
                 let horizontalOverlap = !(line.frame.maxX < current.last.frame.minX - 0.02
                                           || line.frame.minX > current.last.frame.maxX + 0.02)
                 let similarIndent = abs(line.frame.minX - current.last.frame.minX) < medianHeight * 6
+                let shortTerminalEnd = Self.endsWithTerminalPunctuation(current.last.text)
+                    && current.last.frame.width < current.maxWidth * 0.72
                 if verticalGap >= -medianHeight * 0.3, verticalGap < gapThreshold,
                    (horizontalOverlap || similarIndent),
-                   !Self.looksLikeHeading(current.last.text) {
-                    let separator = Self.needsSpaceBetween(current.parts.last ?? "", line.text) ? " " : ""
-                    current.parts.append(separator + line.text)
+                   !Self.looksLikeHeading(current.last.text),
+                   !Self.startsWithListMarker(line.text),
+                   !shortTerminalEnd {
+                    current.text = Self.appendWrappedLine(current.text, next: line.text)
                     current.last = line
+                    current.maxWidth = max(current.maxWidth, line.frame.width)
                     groups[groups.count - 1] = current
                     continue
                 }
             }
-            groups.append(Group(last: line, parts: [line.text]))
+            groups.append(Group(last: line, maxWidth: line.frame.width, text: line.text))
         }
 
         return groups.map { group in
-            group.parts.joined()
+            group.text
                 .replacingOccurrences(of: "\u{00a0}", with: " ")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-        }.filter { $0.count >= 2 }
+        }.filter { $0.count >= minimumLength }
+    }
+
+    private static func appendWrappedLine(_ current: String, next: String) -> String {
+        let trimmedNext = next.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedNext.isEmpty else { return current }
+        if current.hasSuffix("-"), !current.hasSuffix("--"),
+           let prefixScalar = current.dropLast().last?.unicodeScalars.first,
+           CharacterSet.letters.contains(prefixScalar),
+           prefixScalar.isASCII,
+           let nextScalar = trimmedNext.first?.unicodeScalars.first,
+           CharacterSet.lowercaseLetters.contains(nextScalar) {
+            return String(current.dropLast()) + trimmedNext
+        }
+        let separator = Self.needsSpaceBetween(current, trimmedNext) ? " " : ""
+        return current + separator + trimmedNext
+    }
+
+    private static func startsWithListMarker(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("• ") || trimmed.hasPrefix("· ") || trimmed.hasPrefix("- ")
+            || trimmed.hasPrefix("* ") || trimmed.hasPrefix("— ") {
+            return true
+        }
+        return trimmed.range(of: #"^(?:\(?\d{1,3}[\.\)、\)]\s+)"#, options: .regularExpression) != nil
+    }
+
+    private static func endsWithTerminalPunctuation(_ text: String) -> Bool {
+        guard let last = text.trimmingCharacters(in: .whitespaces).last else { return false }
+        return ".!?。！？".contains(last)
     }
 
     private static func looksLikeHeading(_ text: String) -> Bool {

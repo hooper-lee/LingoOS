@@ -33,6 +33,8 @@ final class RuntimeTests {
         XCTAssertFalse(ClipboardSelectionCandidate.supports(nil))
         XCTAssertTrue(NativeTextMenu.matches(.copy, identifier: "copy:", key: nil, modifiers: nil))
         XCTAssertTrue(NativeTextMenu.matches(.copy, identifier: "qt_itemFired:", key: "C", modifiers: 0))
+        XCTAssertTrue(NativeTextMenu.matches(.selectAll, identifier: "selectAll:", key: nil, modifiers: nil))
+        XCTAssertTrue(NativeTextMenu.matches(.selectAll, identifier: nil, key: "a", modifiers: 0))
         XCTAssertFalse(NativeTextMenu.matches(.copy, identifier: nil, key: "c", modifiers: 1))
         XCTAssertFalse(NativeTextMenu.matches(.copy, identifier: "paste:", key: "v", modifiers: 0))
         let board = NSPasteboard.withUniqueName()
@@ -594,6 +596,132 @@ final class RuntimeTests {
         do { _ = try await OpenAICompatibleProvider().aiAction("解释", text: "Secret", question: nil, config: config); XCTFail("Expected rejection") }
         catch { XCTAssertTrue(error.localizedDescription.contains("仅本地模式")) }
     }
+    @MainActor func testStreamingAssistantProducesIncrementalDeltas() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StreamingFixtureProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let provider = OpenAICompatibleProvider(session: session)
+        let config = ProviderConfig(deepLKey: "", deepLUsesFreeTier: true, openAIBaseURL: "https://stream.invalid/v1",
+                                    openAIKey: "fixture", openAIModel: "stream-model", glossary: "", llmStyle: .faithful, localOnly: false)
+        var deltas: [String] = []
+        let final = try await provider.continueAIAssistant(
+            subject: "",
+            history: [],
+            prompt: "你好",
+            attachments: [],
+            config: config
+        ) { delta in
+            deltas.append(delta)
+        }
+        XCTAssertEqual(deltas, ["流式", "输出", "正常"])
+        XCTAssertEqual(final, "流式输出正常")
+    }
+    @MainActor func testTranslationHistoryDeduplicatesAndCaps() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lingo-history-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("history.json")
+        let store = TranslationHistoryStore(fileURL: file, limit: 3)
+        store.record(source: "Hello", translation: "你好", targetLanguageName: "简体中文", origin: "划词")
+        store.record(source: "Hello", translation: "你好", targetLanguageName: "简体中文", origin: "划词")
+        XCTAssertEqual(store.entries.count, 1)
+        store.record(source: "A", translation: "甲", targetLanguageName: "简体中文", origin: "工作台")
+        store.record(source: "B", translation: "乙", targetLanguageName: "简体中文", origin: "工作台")
+        store.record(source: "C", translation: "丙", targetLanguageName: "简体中文", origin: "输入")
+        XCTAssertEqual(store.entries.count, 3)
+        XCTAssertEqual(store.entries.first?.source, "C")
+        let reloaded = TranslationHistoryStore(fileURL: file, limit: 3)
+        XCTAssertEqual(reloaded.entries.map(\.source), ["C", "B", "A"])
+        reloaded.clear()
+        XCTAssertTrue(reloaded.entries.isEmpty)
+    }
+    @MainActor func testQuickTriggerDetectors() {
+        var space = TripleSpaceDetector(maxInterval: 0.45, cooldown: 1.0)
+        XCTAssertFalse(space.recordKeyDown(keyCode: 49, modifiers: [], isRepeat: false, timestamp: 1.0))
+        XCTAssertFalse(space.recordKeyDown(keyCode: 49, modifiers: [], isRepeat: false, timestamp: 1.2))
+        XCTAssertTrue(space.recordKeyDown(keyCode: 49, modifiers: [], isRepeat: false, timestamp: 1.35))
+        // Immediate 4th space during cooldown must not retrigger.
+        XCTAssertFalse(space.recordKeyDown(keyCode: 49, modifiers: [], isRepeat: false, timestamp: 1.5))
+        // Intervening key resets sequence.
+        XCTAssertFalse(space.recordKeyDown(keyCode: 49, modifiers: [], isRepeat: false, timestamp: 3.0))
+        XCTAssertFalse(space.recordKeyDown(keyCode: 49, modifiers: [], isRepeat: false, timestamp: 3.1))
+        XCTAssertFalse(space.recordKeyDown(keyCode: 0, modifiers: [], isRepeat: false, timestamp: 3.2))
+        XCTAssertFalse(space.recordKeyDown(keyCode: 49, modifiers: [], isRepeat: false, timestamp: 3.3))
+
+        XCTAssertEqual(InputComposerController.stripTrailingSpaces("你好世界   "), "你好世界")
+        XCTAssertEqual(InputComposerController.stripTrailingSpaces("Hello\u{00A0}  "), "Hello")
+        XCTAssertTrue(InputComposerController.hasTrailingSpace("明天。 "))
+        XCTAssertFalse(InputComposerController.hasTrailingSpace("Hello"))
+
+        var cmdC = DoubleCmdCDetector(maxInterval: 0.45, cooldown: 0.8)
+        XCTAssertFalse(cmdC.recordKeyDown(keyCode: 8, modifiers: [.command], isRepeat: false, timestamp: 10.0))
+        XCTAssertFalse(cmdC.recordKeyDown(keyCode: 8, modifiers: [.command], isRepeat: true, timestamp: 10.1))
+        XCTAssertTrue(cmdC.recordKeyDown(keyCode: 8, modifiers: [.command], isRepeat: false, timestamp: 10.2))
+        // Cooldown prevents 3rd press immediately after.
+        XCTAssertFalse(cmdC.recordKeyDown(keyCode: 8, modifiers: [.command], isRepeat: false, timestamp: 10.3))
+        // Other shortcut resets pending first press.
+        XCTAssertFalse(cmdC.recordKeyDown(keyCode: 8, modifiers: [.command], isRepeat: false, timestamp: 12.0))
+        XCTAssertFalse(cmdC.recordKeyDown(keyCode: 9, modifiers: [.command], isRepeat: false, timestamp: 12.1))
+        XCTAssertFalse(cmdC.recordKeyDown(keyCode: 8, modifiers: [.command], isRepeat: false, timestamp: 12.2))
+    }
+    func testDictionaryCandidateAndJSONParsing() throws {
+        XCTAssertTrue(DictionaryLookup.isLookupCandidate("ephemeral"))
+        XCTAssertTrue(DictionaryLookup.isLookupCandidate("take off"))
+        XCTAssertTrue(DictionaryLookup.isLookupCandidate("冗余"))
+        XCTAssertFalse(DictionaryLookup.isLookupCandidate("Hello world today is great."))
+        XCTAssertFalse(DictionaryLookup.isLookupCandidate("https://example.com"))
+        XCTAssertFalse(DictionaryLookup.isLookupCandidate("user@example.com"))
+        XCTAssertFalse(DictionaryLookup.isLookupCandidate("line1\nline2"))
+
+        let json = """
+        ```json
+        {
+          "word": "ephemeral",
+          "phoneticUS": "/ɪˈfem.ər.əl/",
+          "phoneticUK": "/ɪˈfem.ər.əl/",
+          "definitions": [{"partOfSpeech": "adj.", "meanings": ["短暂的", "转瞬即逝的"]}],
+          "phrases": [{"phrase": "ephemeral art", "meaning": "瞬时艺术"}],
+          "examples": [{"source": "Success is ephemeral.", "translation": "成功是短暂的。"}],
+          "synonyms": ["transient", "fleeting"]
+        }
+        ```
+        """
+        let entry = try DictionaryLookup.parseJSON(json, fallbackWord: "ephemeral")
+        XCTAssertEqual(entry.word, "ephemeral")
+        XCTAssertEqual(entry.phoneticUS, "/ɪˈfem.ər.əl/")
+        XCTAssertEqual(entry.definitions.first?.partOfSpeech, "adj.")
+        XCTAssertEqual(entry.definitions.first?.meanings, ["短暂的", "转瞬即逝的"])
+        XCTAssertEqual(entry.phrases.first?.phrase, "ephemeral art")
+        XCTAssertEqual(entry.examples.count, 1)
+        XCTAssertEqual(entry.synonyms, ["transient", "fleeting"])
+    }
+    func testOCRSmartLineUnwrap() {
+        let lines: [OCRCapture.OCRLine] = [
+            .init(frame: CGRect(x: 0.05, y: 0.10, width: 0.40, height: 0.03), text: "Rapid implemen-", confidence: 0.9),
+            .init(frame: CGRect(x: 0.05, y: 0.135, width: 0.38, height: 0.03), text: "tation of models.", confidence: 0.9),
+            .init(frame: CGRect(x: 0.05, y: 0.22, width: 0.35, height: 0.03), text: "• Bullet item one", confidence: 0.9),
+            .init(frame: CGRect(x: 0.55, y: 0.10, width: 0.38, height: 0.03), text: "Right column start", confidence: 0.9),
+            .init(frame: CGRect(x: 0.55, y: 0.135, width: 0.36, height: 0.03), text: "continues here.", confidence: 0.9),
+        ]
+        let unwrapped = OCRCapture.mergeLines(lines, smartUnwrap: true, minimumLength: 1)
+        XCTAssertEqual(unwrapped.count, 3)
+        XCTAssertEqual(unwrapped[0], "Rapid implementation of models.")
+        XCTAssertEqual(unwrapped[1], "• Bullet item one")
+        XCTAssertEqual(unwrapped[2], "Right column start continues here.")
+
+        let raw = OCRCapture.mergeLines(lines, smartUnwrap: false, minimumLength: 1)
+        XCTAssertEqual(raw.count, 5)
+    }
+    @MainActor func testCustomSelectionActionsRoundTrip() throws {
+        let actions = CustomSelectionAction.defaultActions
+        let encoded = try JSONEncoder().encode(actions)
+        let decoded = try JSONDecoder().decode([CustomSelectionAction].self, from: encoded)
+        XCTAssertEqual(decoded, actions)
+        XCTAssertEqual(SelectionToolbarController.size(editable: false, customCount: 0), CGSize(width: 424, height: 46))
+        XCTAssertTrue(SelectionToolbarController.size(editable: false, customCount: 2).width > 424)
+        XCTAssertTrue(SelectionToolbarController.size(editable: false, customCount: 3).width > SelectionToolbarController.size(editable: false, customCount: 2).width)
+    }
 }
 
 @MainActor
@@ -814,6 +942,46 @@ final class DOMTests: NSObject, WKNavigationDelegate {
         let result = try await eval("oldButton.textContent") as? String
         XCTAssertEqual(result, "新Submit")
     }
+    func testBlurLearningModeAndRestore() async throws {
+        await setupPage()
+        let capture = try await object(NativeDOM.collect(max: 100, ticket: "test"))
+        let texts = capture["blocks"] as! [String]
+        _ = try await apply(texts.map { "译" + $0 }, style: "blur")
+        XCTAssertEqual(try await eval("document.querySelectorAll('.lingo-blur-t').length > 0") as? Bool, true)
+        XCTAssertEqual(try await eval("oldButton.firstChild.nodeValue") as? String, "Save")
+        XCTAssertEqual(try await eval("!!document.getElementById('lingo-blur-style')") as? Bool, true)
+        _ = try await eval("document.querySelector('.lingo-blur-t').click();true")
+        XCTAssertEqual(try await eval("document.querySelector('.lingo-blur-t').classList.contains('lingo-revealed')") as? Bool, true)
+        let extracted = try await object(JS.extract(maxBlocks: 100))
+        XCTAssertFalse((extracted["blocks"] as? [String] ?? []).contains { $0.contains("译Save") })
+        _ = try await object(NativeDOM.restore)
+        XCTAssertEqual(try await eval("document.querySelectorAll('.lingo-blur-t').length === 0 && !document.getElementById('lingo-blur-style') && oldButton.textContent === 'Save'") as? Bool, true)
+    }
+    func testToolbarMinimizeExpandAndHide() async throws {
+        await setupPage()
+        let capture = try await object(NativeDOM.collect(max: 100, ticket: "test"))
+        _ = try await apply((capture["blocks"] as! [String]).map { "译" + $0 })
+        _ = try await eval(NativeDOM.toolbar)
+        _ = try await eval("__lingo.ui.querySelector('[data-action=\"minimize\"]').click();true")
+        XCTAssertEqual(try await eval("__lingo.minimized === true && __lingo.ui.querySelector('.strip').hidden === true && __lingo.ui.querySelector('.mini-wrap').hidden === false && __lingo.bar.style.right === '12px'") as? Bool, true)
+        _ = try await eval("__lingo.ui.querySelector('[data-action=\"expand\"]').click();true")
+        XCTAssertEqual(try await eval("__lingo.minimized === false && __lingo.ui.querySelector('.strip').hidden === false && __lingo.ui.querySelector('.mini-wrap').hidden === true && __lingo.bar.style.left === '50%'") as? Bool, true)
+        _ = try await eval("__lingo.ui.querySelector('[data-action=\"minimize\"]').click();__lingo.ui.querySelector('.mini-close').click();true")
+        XCTAssertEqual(try await eval("!__lingo.bar && __lingo.active === true") as? Bool, true)
+    }
+    func testReopenTranslatedPagePreservesEntries() async throws {
+        await setupPage()
+        let capture = try await object(NativeDOM.collect(max: 100, ticket: "test"))
+        _ = try await apply((capture["blocks"] as! [String]).map { "译" + $0 })
+        _ = try await eval(NativeDOM.toolbar)
+        _ = try await eval("__lingo.ui.querySelector('[data-action=\"close\"]').click();true")
+        XCTAssertEqual(try await eval("!__lingo.bar && __lingo.active === true") as? Bool, true)
+        let reopened = try await object(NativeDOM.reopenIfTranslated(target: "zh-Hans", style: .replace))
+        XCTAssertEqual(reopened["reopened"] as? Bool, true)
+        XCTAssertEqual(try await eval("!!__lingo.bar && __lingo.minimized === false && oldButton.textContent === '译Save'") as? Bool, true)
+        let wrongTarget = try await object(NativeDOM.reopenIfTranslated(target: "ja", style: .replace))
+        XCTAssertEqual(wrongTarget["reopened"] as? Bool, false)
+    }
 }
 
 @MainActor
@@ -866,12 +1034,21 @@ enum RuntimeRegression {
                 try await tests.testExplanationConversationCarriesImageAndHistory()
                 try await tests.testWorkspaceAssistantCarriesContextHistoryAndImage()
                 try await tests.testCapabilityProbeUsesRealFeatureRequests()
+                try await tests.testStreamingAssistantProducesIncrementalDeltas()
+                try tests.testTranslationHistoryDeduplicatesAndCaps()
+                tests.testQuickTriggerDetectors()
+                try tests.testDictionaryCandidateAndJSONParsing()
+                tests.testOCRSmartLineUnwrap()
+                try tests.testCustomSelectionActionsRoundTrip()
                 try await tests.testOfficeCopiesPreserveOriginalAndFormulas()
                 try await tests.testPDFWholeFileExportAndSummaryConversation()
                 let dom = DOMTests()
                 try await dom.testRestorePreservesElementsListenersAndFormState()
                 try await dom.testModesNeverAccumulateTranslatedText()
                 try await dom.testDynamicTextAndFailedRequestAreRetried()
+                try await dom.testBlurLearningModeAndRestore()
+                try await dom.testToolbarMinimizeExpandAndHide()
+                try await dom.testReopenTranslatedPagePreservesEntries()
                 try await dom.testToolbarModesCloseAndPendingResponse()
                 try await dom.testToolbarQuickCommandsAndLiveUpgrade()
                 try await dom.testToolbarTargetLanguageAndStaleResponses()
@@ -1023,4 +1200,26 @@ private final class CapabilityFixtureProtocol: URLProtocol {
         }
         return result
     }
+}
+
+private final class StreamingFixtureProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "stream.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let sse = [
+            "data: {\"choices\":[{\"delta\":{\"content\":\"流式\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"输出\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"正常\"}}]}\n\n",
+            "data: [DONE]\n\n"
+        ].joined().data(using: .utf8)!
+        client?.urlProtocol(
+            self,
+            didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                                        headerFields: ["Content-Type": "text/event-stream"])!,
+            cacheStoragePolicy: .notAllowed
+        )
+        client?.urlProtocol(self, didLoad: sse)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

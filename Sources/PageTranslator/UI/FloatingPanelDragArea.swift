@@ -16,13 +16,20 @@ struct FloatingPanelDragArea: View {
     var onDrag: () -> Void = {}
     var body: some View {
         ZStack(alignment: .leading) {
-            HStack(spacing: 8) {
-                Image(systemName: icon).foregroundStyle(.blue)
-                Text(title).font(.system(size: 12, weight: .semibold))
-                Text("拖动此处移动").font(.system(size: 10)).foregroundStyle(.secondary)
-            }.allowsHitTesting(false)
-            FloatingPanelDragHandle(onDrag: onDrag).frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.frame(height: 30).help("按住标题栏拖动浮层")
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+            }
+            .allowsHitTesting(false)
+            FloatingPanelDragHandle(onDrag: onDrag)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(height: 28)
+        .help("按住标题栏拖动浮层")
     }
 }
 

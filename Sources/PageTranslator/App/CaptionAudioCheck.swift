@@ -29,6 +29,7 @@ enum CaptionAudioCheck {
         }
         var requests: [String] = []
         let controller = LiveCaptionsController(preferences: nil, target: TargetLanguage.find("zh-Hans")!,
+            autoSummarize: false,
             translation: { text, source, target in
                 requests.append(text)
                 let settings = AppSettings.shared

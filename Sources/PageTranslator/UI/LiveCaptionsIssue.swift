@@ -4,7 +4,7 @@ import Foundation
 /// https://developer.apple.com/documentation/speech/sfspeechrecognitiontask/error
 struct LiveCaptionsIssue: Equatable {
     enum Kind: Equatable {
-        case dictationDisabled, microphonePermission, speechPermission, restricted
+        case dictationDisabled, microphonePermission, speechPermission, screenRecordingPermission, restricted
         case languageUnavailable, noMicrophone, noSpeech, interrupted
     }
 
@@ -16,6 +16,7 @@ struct LiveCaptionsIssue: Equatable {
         case .dictationDisabled: return "需要开启系统听写"
         case .microphonePermission: return "需要麦克风权限"
         case .speechPermission: return "需要语音识别权限"
+        case .screenRecordingPermission: return "需要屏幕与系统音频录制权限"
         case .restricted: return "字幕受到系统限制"
         case .languageUnavailable: return "当前语音语言尚未就绪"
         case .noMicrophone: return "没有可用的麦克风"
@@ -32,6 +33,8 @@ struct LiveCaptionsIssue: Equatable {
             return "请在「系统设置 → 隐私与安全性 → 麦克风」允许 LingoOS 使用麦克风，然后重试。"
         case .speechPermission:
             return "请在「系统设置 → 隐私与安全性 → 语音识别」允许 LingoOS 使用语音识别，然后重试。"
+        case .screenRecordingPermission:
+            return "采集系统声音需要 macOS「屏幕与系统音频录制」权限。请在系统设置中开启 LingoOS 权限，必要时重启应用后重试。"
         case .restricted:
             return "系统限制了麦克风或语音识别权限。请检查屏幕使用时间或设备管理限制；受管理的设备可能需要联系管理员。"
         case .languageUnavailable:
@@ -50,6 +53,7 @@ struct LiveCaptionsIssue: Equatable {
         case .dictationDisabled, .languageUnavailable: return .dictation
         case .microphonePermission: return .microphone
         case .speechPermission: return .speechRecognition
+        case .screenRecordingPermission: return .screenRecording
         case .noMicrophone, .noSpeech: return .soundInput
         case .restricted, .interrupted: return nil
         }
@@ -60,6 +64,7 @@ struct LiveCaptionsIssue: Equatable {
         case .dictationDisabled, .languageUnavailable: return "打开听写设置"
         case .microphonePermission: return "打开麦克风权限"
         case .speechPermission: return "打开语音识别权限"
+        case .screenRecordingPermission: return "打开录屏与系统音频权限"
         case .noMicrophone, .noSpeech: return "打开声音设置"
         case .restricted, .interrupted: return "打开系统设置"
         }

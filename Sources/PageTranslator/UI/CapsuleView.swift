@@ -35,10 +35,10 @@ struct CapsuleView: View {
 
     private var expandedCapsule: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 AlienPetArtwork()
-                    .frame(width: 27, height: 31)
-                    .overlay(FloatingPanelDragHandle())
+                    .frame(width: 26, height: 30)
+                    .overlay(FloatingPanelDragHandle(onDrag: { CapsuleController.shared.clampToVisibleScreen() }))
                     .help("拖动面板")
                 VStack(alignment: .leading, spacing: 1) {
                     Text(busy ? "Lingo 正在工作" : (target.appName.isEmpty ? "LingoOS" : target.appName))
@@ -47,7 +47,9 @@ struct CapsuleView: View {
                         .font(.system(size: 9)).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minWidth: 72, maxWidth: .infinity, alignment: .leading)
+                .overlay(FloatingPanelDragHandle(onDrag: { CapsuleController.shared.clampToVisibleScreen() }))
+                .help("按住标题栏拖动面板")
                 primaryAction(target.kind == .document && reader.isRunning ? "阅读控制条" : target.translateTitle,
                               hint: "翻译：" + target.contextTitle,
                               allowWhileBusy: target.kind == .document && reader.isRunning,
@@ -60,7 +62,7 @@ struct CapsuleView: View {
                     Image(systemName: realtime.isActive ? "stop.fill" : "mic.fill")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(realtime.isActive ? Color.white : LingoTheme.accent)
-                        .frame(width: 26, height: 26)
+                        .frame(width: 24, height: 24)
                         .background(realtime.isActive ? Color.red : LingoTheme.accent.opacity(0.10), in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -71,10 +73,10 @@ struct CapsuleView: View {
                     }
                 } label: {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .medium))
-                        .frame(width: 22, height: 28).contentShape(Rectangle())
+                        .font(.system(size: 11, weight: .semibold))
                 }
-                .buttonStyle(.plain).help("收起为外星人宠物")
+                .buttonStyle(MacIconButtonStyle(size: 24))
+                .help("收起为外星人宠物")
                 .accessibilityLabel("收起为外星人宠物")
             }
             .padding(.horizontal, 10)
@@ -82,7 +84,7 @@ struct CapsuleView: View {
 
             Divider().padding(.horizontal, 12)
             Text(target.contextTitle)
-                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).padding(.top, 9).help(target.contextTitle)
             HStack(spacing: 6) {
@@ -91,20 +93,27 @@ struct CapsuleView: View {
                 action("截图", icon: "viewfinder", hint: "框选屏幕区域并翻译", run: LingoActions.ocr)
                 Divider().frame(height: 18)
                 Button { MainWindowController.shared.show(pane: .home) } label: {
-                    Image(systemName: "square.grid.2x2").frame(width: 30, height: 30)
-                }.buttonStyle(.plain).help("打开完整工作台").accessibilityLabel("打开完整工作台")
+                    Image(systemName: "square.grid.2x2")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .buttonStyle(MacIconButtonStyle(size: 28))
+                .help("打开完整工作台")
+                .accessibilityLabel("打开完整工作台")
             }.padding(.horizontal, 12).frame(height: 42)
             Divider().padding(.horizontal, 12)
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
                     petStatusIcon
-                    Text(status).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    Text(status).font(.caption.weight(.semibold)).lineLimit(1)
                 }
                 if target.kind == .web {
                     HStack {
-                        Text("译文直接显示在原网页").font(.system(size: 10)).foregroundStyle(.secondary)
+                        Text("译文直接显示在原网页").font(.caption2).foregroundStyle(.secondary)
                         Spacer()
-                        Button("还原网页", action: LingoActions.restoreWeb).font(.system(size: 11)).disabled(busy)
+                        Button("还原网页", action: LingoActions.restoreWeb)
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .disabled(busy)
                     }
                 }
                 if target.kind == .document {
@@ -112,37 +121,40 @@ struct CapsuleView: View {
                         Button("总结文档", action: LingoActions.contextualSummary)
                         Spacer()
                         Button("导出整份译本", action: LingoActions.exportCurrentDocument)
-                    }.font(.system(size: 11)).disabled(busy)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(busy)
                 }
                 ScrollView {
                     if realtime.hasActivity {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack(spacing: 6) {
                                 Image(systemName: realtime.isActive ? "waveform" : "bubble.left.and.bubble.right")
-                                    .foregroundStyle(realtime.errorMessage == nil ? LingoTheme.accent : Color.orange)
-                                Text(realtime.statusTitle).font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(realtime.errorMessage == nil ? Color.accentColor : Color.orange)
+                                Text(realtime.statusTitle).font(.caption.weight(.semibold))
                             }
                             ForEach(realtime.messages.suffix(4)) { message in
                                 Text((message.role == .user ? "你：" : "Lingo：") + message.text)
-                                    .font(.system(size: 11))
+                                    .font(.caption)
                                     .foregroundStyle(message.role == .user ? .secondary : .primary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             if !realtime.userTranscript.isEmpty {
-                                Text("你：" + realtime.userTranscript).font(.system(size: 11)).foregroundStyle(.secondary)
+                                Text("你：" + realtime.userTranscript).font(.caption).foregroundStyle(.secondary)
                             }
                             if !realtime.assistantTranscript.isEmpty {
-                                Text("Lingo：" + realtime.assistantTranscript).font(.system(size: 11))
+                                Text("Lingo：" + realtime.assistantTranscript).font(.caption)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         Text(quick.result.isEmpty ? quick.detail : quick.result)
-                            .font(.system(size: 12))
+                            .font(.callout)
                             .foregroundStyle(quick.phase == .failed ? .orange : .primary)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }
-                }.frame(maxHeight: .infinity)
+                }.frame(minHeight: 56, maxHeight: .infinity)
                 HStack {
                     if realtime.hasActivity {
                         Button(realtime.actionTitle) { realtime.toggle() }
@@ -151,22 +163,24 @@ struct CapsuleView: View {
                             Button("打开语音设置") { MainWindowController.shared.show(pane: .settings) }
                         }
                     } else if !quick.result.isEmpty {
-                        Button("复制结果") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(quick.result, forType: .string)
+                        CopyActionButton(title: "复制结果", style: .hoverChip, font: .caption) {
+                            quick.result
                         }
                         if quick.canReopen { Button("打开结果浮层") { quick.showResult() } }
                     } else {
                         Text(busy ? "完成后可在这里查看结果" : "操作直接作用于当前内容")
-                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                            .font(.caption2).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if state.busy { Button("取消") { state.cancel() } }
-                }.font(.system(size: 11)).buttonStyle(.borderless)
+                }
+                .font(.caption)
+                .buttonStyle(.borderless)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
             }.padding(12).frame(maxHeight: .infinity)
         }
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.10)))
+        .floatingPanelShell(cornerRadius: 16)
     }
 
     @ViewBuilder private var petStatusIcon: some View {
@@ -177,28 +191,30 @@ struct CapsuleView: View {
         } else if quick.phase == .ready {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         } else {
-            Image(systemName: "sparkles").foregroundStyle(LingoTheme.accent)
+            Image(systemName: "sparkles").foregroundStyle(Color.accentColor)
         }
     }
 
     private func primaryAction(_ title: String, hint: String, allowWhileBusy: Bool = false,
                                run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize()
-                .padding(.horizontal, 8).frame(height: 26)
-                .background(Color.primary.opacity(0.055), in: Capsule())
-                .contentShape(Capsule())
+            Text(title).font(.caption.weight(.medium)).lineLimit(1).fixedSize()
+                .padding(.horizontal, 9).frame(height: 26)
+                .background(Color.primary.opacity(0.06), in: Capsule())
         }
-        .buttonStyle(.plain).disabled(busy && !allowWhileBusy)
-        .opacity(busy && !allowWhileBusy ? 0.45 : 1).help(hint)
+        .buttonStyle(MacHoverButtonStyle(cornerRadius: 13))
+        .disabled(busy && !allowWhileBusy)
+        .opacity(busy && !allowWhileBusy ? 0.45 : 1)
+        .help(hint)
     }
 
     private func action(_ title: String, icon: String, hint: String, run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Label(title, systemImage: icon).font(.system(size: 11))
-                .frame(maxWidth: .infinity).frame(height: 30).contentShape(Rectangle())
+            Label(title, systemImage: icon).font(.caption)
+                .frame(maxWidth: .infinity).frame(height: 28)
         }
-        .buttonStyle(.plain).disabled(busy).help(hint)
+        .buttonStyle(MacHoverButtonStyle(cornerRadius: 6))
+        .disabled(busy).help(hint)
         .accessibilityLabel(title + "翻译")
     }
 }

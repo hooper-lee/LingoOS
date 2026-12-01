@@ -111,6 +111,43 @@ final class AppSettings: ObservableObject {
         static let llmNoThink = "pt.llmNoThink"
         static let llmCapabilities = "pt.llmCapabilities"
         static let summaryLanguage = "pt.summaryLanguage"
+        static let tripleSpaceTranslate = "lingo.tripleSpaceTranslate"
+        static let doubleCmdCTranslate = "lingo.doubleCmdCTranslate"
+        static let inputBackTranslation = "lingo.inputBackTranslation"
+        static let autoDictionaryMode = "lingo.autoDictionaryMode"
+        static let multiEngineCompare = "lingo.multiEngineCompare"
+        static let compareProviders = "lingo.compareProviders"
+        static let ocrSmartUnwrap = "lingo.ocrSmartUnwrap"
+        static let customSelectionActions = "lingo.customSelectionActions"
+    }
+
+    @Published var tripleSpaceTranslateEnabled: Bool = true {
+        didSet { d.set(tripleSpaceTranslateEnabled, forKey: Key.tripleSpaceTranslate) }
+    }
+    @Published var doubleCmdCTranslateEnabled: Bool = true {
+        didSet { d.set(doubleCmdCTranslateEnabled, forKey: Key.doubleCmdCTranslate) }
+    }
+    @Published var inputBackTranslationEnabled: Bool = true {
+        didSet { d.set(inputBackTranslationEnabled, forKey: Key.inputBackTranslation) }
+    }
+    @Published var autoDictionaryMode: Bool = true {
+        didSet { d.set(autoDictionaryMode, forKey: Key.autoDictionaryMode) }
+    }
+    @Published var multiEngineCompareEnabled: Bool = false {
+        didSet { d.set(multiEngineCompareEnabled, forKey: Key.multiEngineCompare) }
+    }
+    @Published var compareProviderIDs: [ProviderID] = [.apple, .deepL, .openAI] {
+        didSet { d.set(compareProviderIDs.map(\.rawValue), forKey: Key.compareProviders) }
+    }
+    @Published var ocrSmartUnwrap: Bool = true {
+        didSet { d.set(ocrSmartUnwrap, forKey: Key.ocrSmartUnwrap) }
+    }
+    @Published var customSelectionActions: [CustomSelectionAction] = CustomSelectionAction.defaultActions {
+        didSet {
+            if let data = try? JSONEncoder().encode(customSelectionActions) {
+                d.set(data, forKey: Key.customSelectionActions)
+            }
+        }
     }
 
     @Published var writingLanguageCode: String = UserDefaults.standard.string(forKey: "lingo.writingLanguage") ?? "en" {
@@ -251,6 +288,20 @@ final class AppSettings: ObservableObject {
         hotkeyPanel = (d.string(forKey: Key.hotkeyPanel)).flatMap(HotkeySpec.decode) ?? .defaultPanel
         hotkeyInject = (d.string(forKey: Key.hotkeyInject)).flatMap(HotkeySpec.decode) ?? .defaultInject
         hotkeyOCR = (d.string(forKey: Key.hotkeyOCR)).flatMap(HotkeySpec.decode) ?? .defaultOCR
+
+        if d.object(forKey: Key.tripleSpaceTranslate) != nil { tripleSpaceTranslateEnabled = d.bool(forKey: Key.tripleSpaceTranslate) }
+        if d.object(forKey: Key.doubleCmdCTranslate) != nil { doubleCmdCTranslateEnabled = d.bool(forKey: Key.doubleCmdCTranslate) }
+        if d.object(forKey: Key.inputBackTranslation) != nil { inputBackTranslationEnabled = d.bool(forKey: Key.inputBackTranslation) }
+        if d.object(forKey: Key.autoDictionaryMode) != nil { autoDictionaryMode = d.bool(forKey: Key.autoDictionaryMode) }
+        if d.object(forKey: Key.multiEngineCompare) != nil { multiEngineCompareEnabled = d.bool(forKey: Key.multiEngineCompare) }
+        if let rawProviders = d.stringArray(forKey: Key.compareProviders) {
+            compareProviderIDs = rawProviders.compactMap(ProviderID.init(rawValue:))
+        }
+        if d.object(forKey: Key.ocrSmartUnwrap) != nil { ocrSmartUnwrap = d.bool(forKey: Key.ocrSmartUnwrap) }
+        if let actionData = d.data(forKey: Key.customSelectionActions),
+           let decoded = try? JSONDecoder().decode([CustomSelectionAction].self, from: actionData) {
+            customSelectionActions = decoded
+        }
     }
 
     // MARK: - Derived
@@ -377,6 +428,8 @@ enum InjectStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     case inline
     /// Original untouched; hovering a block shows its translation in a tooltip.
     case hover
+    /// Blurred learning translation beside source; sharpens on hover or click.
+    case blur
 
     var id: String { rawValue }
 
@@ -386,6 +439,7 @@ enum InjectStyle: String, Codable, CaseIterable, Identifiable, Sendable {
         case .blockquote: return "段落下方对照"
         case .inline: return "行内追加"
         case .hover: return "Hover 悬停显示"
+        case .blur: return "模糊学习（鼠标划过显示译文）"
         }
     }
 }

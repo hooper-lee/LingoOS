@@ -107,6 +107,16 @@ final class AppState: ObservableObject {
     }
     @Published var mainPane: MainPane = .home
 
+    enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
+        case general = "通用"
+        case backend = "翻译后端"
+        case capture = "抓取"
+        case hotkeys = "快捷键"
+        case permissions = "权限与关于"
+        var id: String { rawValue }
+    }
+    @Published var settingsTab: SettingsTab = .general
+
     /// What the primary action does on web pages: full translation (in-page) or a distilled
     /// summary (app window).
     enum ReadingMode: String, CaseIterable, Identifiable {
@@ -553,6 +563,18 @@ final class AppState: ObservableObject {
         var statusURL: String?
         let requestRunID = runID
         do {
+            if let rawReopen = try? await capture.executeJavaScript(NativeDOM.reopenIfTranslated(target: targetLanguage.code, style: settings.injectStyle)),
+               let reopenData = rawReopen.data(using: .utf8),
+               let info = try? JSONSerialization.jsonObject(with: reopenData) as? [String: Any],
+               info["reopened"] as? Bool == true {
+                let count = info["count"] as? Int ?? 0
+                WebSessionWatcher.shared.start(profile: profile)
+                injectedOnURL = (info["url"] as? String) ?? injectedOnURL
+                notes = ["已重新打开网页翻译控制条（保留已有 \(count) 段译文）"]
+                lastDuration = Date().timeIntervalSince(started)
+                finish()
+                return
+            }
             statusURL = try await capture.executeJavaScript(NativeDOM.prepare(ticket: capture.requestID, target: targetLanguage.code, style: settings.injectStyle))
             WebSessionWatcher.shared.start(profile: profile)
             var captured = try await capture.collectForInjection(maxBlocks: settings.maxBlocks)
@@ -643,19 +665,33 @@ final class AppState: ObservableObject {
         let title = mode == .summarize ? "当前内容总结" : "当前内容译文"
         let text: String
         if mode == .summarize { text = summary ?? "没有生成总结。" }
-        else if inPage { text = "已在原网页显示译文，可直接继续阅读和操作。\n" + (page?.title ?? "") }
+        else if inPage {
+            if let note = notes.first, note.contains("重新打开网页翻译控制条") {
+                text = "已重新打开网页翻译控制条（无需重新翻译）。\n" + (page?.title ?? "")
+            } else {
+                text = "已在原网页显示译文，可直接继续阅读和操作。\n" + (page?.title ?? "")
+            }
+        }
         else if mode == .restore || mode == .officeCopy { text = notes.joined(separator: "\n") }
         else { text = translations.joined(separator: "\n\n") }
-        QuickActionStatus.shared.finish(token, result: text, detail: inPage ? "译文已显示在原网页" : "操作完成 · 点击结果查看") {
+        QuickActionStatus.shared.finish(
+            token,
+            result: text,
+            detail: mode == .summarize ? "总结已生成 · 可随时查看浮层" : (inPage ? "译文已显示在原网页" : "操作完成 · 点击结果查看")
+        ) {
             if mode == .summarize, let card = self.summaryConversation {
-                SelectionCardController.shared.showPreparedSummary(card)
+                SelectionCardController.shared.showPreparedSummary(card, atScreenEdge: true)
             } else {
                 ContextResultController.shared.show(title: title, text: text, atScreenEdge: false)
             }
         }
         if !inPage && mode != .restore && mode != .officeCopy {
-            if mode == .summarize, let card = summaryConversation {
-                SelectionCardController.shared.showPreparedSummary(card)
+            if mode == .summarize, let card = self.summaryConversation {
+                if capsuleExpanded {
+                    capsuleExpanded = false
+                    CapsuleController.shared.syncSize()
+                }
+                SelectionCardController.shared.showPreparedSummary(card, atScreenEdge: true)
             } else {
                 ContextResultController.shared.show(title: title, text: text, atScreenEdge: false)
             }

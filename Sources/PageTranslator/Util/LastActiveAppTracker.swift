@@ -20,9 +20,19 @@ final class LastActiveAppTracker: Sendable {
         return _last
     }
 
+    static func isUserFacingApp(_ app: NSRunningApplication) -> Bool {
+        guard app.bundleIdentifier != Bundle.main.bundleIdentifier else { return false }
+        let name = app.localizedName ?? ""
+        let bundle = (app.bundleIdentifier ?? "").lowercased()
+        if bundle.contains(".helper") || bundle.contains(".renderer")
+            || name.hasSuffix(" Helper") || name.hasSuffix(" Renderer") {
+            return false
+        }
+        return true
+    }
+
     func start() {
-        let selfBundle = Bundle.main.bundleIdentifier
-        if let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier != selfBundle {
+        if let front = NSWorkspace.shared.frontmostApplication, Self.isUserFacingApp(front) {
             lock.lock(); _last = front; lock.unlock()
         }
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -31,7 +41,7 @@ final class LastActiveAppTracker: Sendable {
             queue: .main
         ) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  app.bundleIdentifier != selfBundle else { return }
+                  Self.isUserFacingApp(app) else { return }
             guard let self else { return }
             self.lock.lock()
             self._last = app

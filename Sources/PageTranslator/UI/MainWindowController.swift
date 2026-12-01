@@ -67,8 +67,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private func ensureVisibleFrame(_ window: NSWindow) {
         guard let visible = (NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main)?.visibleFrame else { return }
         var frame = window.frame
-        frame.size.width = min(max(1000, frame.width), visible.width)
-        frame.size.height = min(max(680, frame.height), visible.height)
+        frame.size.width = min(max(960, frame.width), visible.width)
+        frame.size.height = min(max(640, frame.height), visible.height)
         frame.origin.x = max(visible.minX, min(frame.minX, visible.maxX - frame.width))
         frame.origin.y = max(visible.minY, min(frame.minY, visible.maxY - frame.height))
         window.setFrame(frame, display: true)
@@ -80,16 +80,16 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         if let window { return window }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1140, height: 780),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "LingoOS"
         window.titleVisibility = .visible
-        window.titlebarAppearsTransparent = false
+        window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 1000, height: 680)
+        window.minSize = NSSize(width: 960, height: 640)
         window.setFrameAutosaveName("LingoOSWorkspaceV3")
         // canJoinAllSpaces: without it the window can be "open" on a Space the user
         // is not on (same display, different Space share one NSScreen, so repositioning

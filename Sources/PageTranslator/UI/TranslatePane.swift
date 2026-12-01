@@ -20,12 +20,13 @@ struct TranslatePane: View {
                 .padding(.vertical, 8)
             Divider()
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             if !state.notes.isEmpty {
                 Divider()
                 notesFooter
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environmentObject(state)
         .environmentObject(settings)
     }
@@ -60,11 +61,11 @@ struct TranslatePane: View {
                 ? (monitor.appName.isEmpty ? "当前无前台应用" : "当前对准：\(monitor.appName)")
                 : "当前对准：\(monitor.appName) · \(monitor.windowTitle)"
             return ("hand.tap", .secondary, "尚未翻译",
-                    "\(live)　—　点蓝色按钮或按 \(settings.hotkeyPanel.displayString) 翻译它")
+                    "\(live)　—　点击「翻译当前页面」或按 \(settings.hotkeyPanel.displayString) 开始")
         case .capturing:
-            return ("arrow.down.doc", .blue, "正在抓取…", CaptureRouter.frontApp()?.name)
+            return ("arrow.down.doc", .accentColor, "正在抓取…", CaptureRouter.frontApp()?.name)
         case .translating:
-            return ("character.bubble", .blue,
+            return ("character.bubble", .accentColor,
                     "正在翻译 \(state.page?.blocks.count ?? 0) 段 → \(settings.targetLanguage.name)",
                     "后端 \(settings.providerID.shortName)")
         case .failed:
@@ -74,7 +75,7 @@ struct TranslatePane: View {
             guard let page = state.page else { return ("checkmark.circle", .green, "已完成", nil) }
             let seconds = state.lastDuration.map { String(format: "%.1fs", $0) } ?? ""
             if state.summary != nil {
-                return ("text.alignleft", .blue,
+                return ("text.alignleft", .accentColor,
                         "已总结 \(page.blocks.count) 段来源 · \(seconds)",
                         switchedHint ?? (page.title.isEmpty ? page.appName : page.title))
             }
@@ -235,7 +236,7 @@ struct TranslatePane: View {
         case .idle:
             emptyState(icon: "character.book.closed",
                        title: "还没有翻译过内容",
-                       detail: "点上面的蓝色按钮，或按 ⌥⌘T。\n想看网页内双语按 ⌥⌘B；画面抓不到文字按 ⇧⌥⌘O。")
+                       detail: "点击上方「翻译当前页面」，或按 ⌥⌘T。\n网页内双语对照按 ⌥⌘B；画面抓不到文字按 ⇧⌥⌘O。")
         case .capturing:
             busyState(text: "正在抓取 \(CaptureRouter.frontApp()?.name ?? "页面") 的内容…")
         case .translating:
@@ -256,14 +257,14 @@ struct TranslatePane: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 6) {
-                        Image(systemName: "text.alignleft").foregroundStyle(.blue)
+                        Image(systemName: "text.alignleft").foregroundStyle(Color.accentColor)
                         Text("页面总结").font(.headline)
                         Spacer()
-                        Button("复制") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(state.summary ?? "", forType: .string)
+                        CopyActionButton(title: "复制", style: .bordered, font: .callout) {
+                            state.summary ?? ""
                         }
                         Button("重新总结") { state.run(.summarize) }
+                            .buttonStyle(.bordered)
                     }
                     Text(state.summary ?? "")
                         .font(.body)
@@ -371,39 +372,47 @@ struct TranslatePane: View {
     // MARK: - Placeholder states
 
     private func emptyState(icon: String, title: String, detail: String) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 40)).foregroundStyle(.tertiary)
-            Text(title).font(.headline)
-            Text(detail)
-                .font(.callout).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 12) {
+                    Image(systemName: icon).font(.system(size: 40)).foregroundStyle(.tertiary)
+                    Text(title).font(.headline)
+                    Text(detail)
+                        .font(.callout).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(24)
     }
 
     private func busyState(text: String) -> some View {
-        VStack(spacing: 12) {
-            Group {
-                if state.progressFraction > 0 { ProgressView(value: state.progressFraction) }
-                else { ProgressView() }
-            }
-            .controlSize(.large)
-            .frame(maxWidth: 280)
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 12) {
+                    Group {
+                        if state.progressFraction > 0 { ProgressView(value: state.progressFraction) }
+                        else { ProgressView() }
+                    }
+                    .controlSize(.large)
+                    .frame(maxWidth: 280)
 
-            Text(text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text(text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
 
-            HStack(spacing: 8) {
-                if !state.progressLabel.isEmpty {
-                    Text(state.progressLabel).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        if !state.progressLabel.isEmpty {
+                            Text(state.progressLabel).font(.caption).foregroundStyle(.secondary)
+                        }
+                        elapsedLabel
+                    }
+                    Button("取消") { state.cancel() }.buttonStyle(.bordered)
                 }
-                elapsedLabel
+                .padding(24)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            Button("取消") { state.cancel() }.buttonStyle(.bordered)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(24)
     }
 
     private var elapsedLabel: some View {

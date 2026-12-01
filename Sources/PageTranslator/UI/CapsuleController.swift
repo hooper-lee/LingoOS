@@ -21,7 +21,7 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
 
     private static let originKey = "pt.capsuleOrigin"
     static let compactSize = NSSize(width: 260, height: 120)
-    static let expandedSize = NSSize(width: 320, height: 282)
+    static let expandedSize = NSSize(width: 368, height: 330)
 
     private static var targetSize: NSSize {
         AppState.shared.capsuleExpanded ? expandedSize : compactSize
@@ -136,7 +136,20 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
     func petWasDragged() {
         petWalking = false
         stopDeskPose()
+        clampToVisibleScreen()
+    }
+
+    func clampToVisibleScreen() {
         guard let panel else { return }
+        if let visible = (panel.screen ?? NSScreen.main)?.visibleFrame {
+            var frame = panel.frame
+            let inset: CGFloat = 6
+            frame.origin.x = max(visible.minX + inset, min(frame.origin.x, visible.maxX - frame.width - inset))
+            frame.origin.y = max(visible.minY + inset, min(frame.origin.y, visible.maxY - frame.height - inset))
+            if frame.origin != panel.frame.origin {
+                panel.setFrameOrigin(frame.origin)
+            }
+        }
         UserDefaults.standard.set(NSStringFromPoint(panel.frame.origin), forKey: Self.originKey)
     }
 
@@ -322,8 +335,11 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
            let point = NSPointFromString(saved) as NSPoint?,
            let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) {
             let visible = screen.visibleFrame
-            panel.setFrameOrigin(NSPoint(x: max(visible.minX, min(point.x, visible.maxX - size.width)),
-                                         y: max(visible.minY, min(point.y, visible.maxY - size.height))))
+            let inset: CGFloat = 6
+            panel.setFrameOrigin(NSPoint(
+                x: max(visible.minX + inset, min(point.x, visible.maxX - size.width - inset)),
+                y: max(visible.minY + inset, min(point.y, visible.maxY - size.height - inset))
+            ))
             return
         }
         let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) })

@@ -1,114 +1,134 @@
 import SwiftUI
 
-/// A quiet menu-bar utility, with a workspace for discovery, results and configuration.
+/// Native macOS workspace using NavigationSplitView + unified toolbar.
 struct MainView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var settings: AppSettings
-    @StateObject private var aiAssistant = AIAssistantModel()
-    var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 10) {
-                    LingoMark(size: 38)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("LingoOS").font(.system(size: 21, weight: .bold))
-                        Text("你的 Mac，你的语言").font(.system(size: 10)).foregroundStyle(.secondary)
-                    }
-                }.padding(.vertical, 24).padding(.horizontal, 12)
-                Text("工作空间").font(.system(size: 10, weight: .medium)).foregroundStyle(.tertiary).padding(12)
-                ForEach(AppState.MainPane.allCases.filter { $0 != .settings }) { pane in nav(pane) }
-                Spacer()
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(settings.localOnly ? "仅本地处理" : settings.providerID.shortName, systemImage: settings.localOnly ? "lock.shield" : "cpu")
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(LingoTheme.accent)
-                    Text("Read · Write · Understand").font(.system(size: 10)).foregroundStyle(.secondary)
-                }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(LingoTheme.accent.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
-                nav(.settings).padding(.top, 8)
-            }.padding(14).frame(width: 210).background(Color(nsColor: .windowBackgroundColor))
-            Divider().opacity(0.5)
-            VStack(spacing: 0) {
-                HStack {
-                    if state.mainPane != .home {
-                        Button { state.mainPane = .home } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).help("返回工作台")
-                    }
-                    Text(state.mainPane.title).font(.system(size: 13, weight: .semibold))
-                    Spacer()
-                    Circle().fill(Color.green).frame(width: 5, height: 5)
-                    Text("菜单栏已就绪").font(.system(size: 11)).foregroundStyle(.secondary)
-                    Divider().frame(height: 12).padding(.horizontal, 8)
-                    Button {
-                        settings.showCapsule = true
-                        MainWindowController.shared.hide()
-                    } label: { Label("收起到胶囊", systemImage: "capsule") }
-                    .buttonStyle(.borderless).font(.system(size: 11))
-                    Text("LingoOS 2.0").font(.system(size: 11)).foregroundStyle(.tertiary)
-                }.padding(.horizontal, 28).frame(height: 54)
-                Divider().opacity(0.45)
-                if let error = state.contextError {
-                    HStack {
-                        Label(error, systemImage: "exclamationmark.triangle").font(.callout)
-                        Spacer()
-                        Button("关闭") { state.contextError = nil }
-                    }.padding(14).foregroundStyle(.orange).background(Color.orange.opacity(0.06))
-                }
-                Group {
-                    switch state.mainPane {
-                    case .home: HomePane()
-                    case .editor: TextWorkspacePane()
-                    case .screen: ScreenWorkspacePane()
-                    case .translate: TranslatePane()
-                    case .websites: WebsitesPane()
-                    case .documents: DocumentsPane()
-                    case .live: LivePane()
-                    case .ai: AIPane(model: aiAssistant)
-                    case .settings: SettingsPane()
-                    }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }.background(LingoTheme.canvas)
-        }.frame(minWidth: 1000, minHeight: 650).tint(LingoTheme.accent)
-    }
-    private func nav(_ pane: AppState.MainPane) -> some View {
-        Button { state.mainPane = pane } label: {
-            HStack(spacing: 12) {
-                Image(systemName: pane.icon).font(.system(size: 14)).frame(width: 20)
-                Text(pane.title).font(.system(size: 12, weight: state.mainPane == pane ? .semibold : .regular))
-                Spacer()
-                if state.mainPane == pane { RoundedRectangle(cornerRadius: 2).fill(LingoTheme.accent).frame(width: 3, height: 14) }
-            }.padding(.horizontal, 12).frame(height: 40)
-                .foregroundStyle(state.mainPane == pane ? LingoTheme.accent : .secondary)
-                .background(state.mainPane == pane ? LingoTheme.accent.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 9))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
-}
+    @ObservedObject private var aiAssistant = AIAssistantModel.shared
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
-enum LingoTheme {
-    static let accent = Color(red: 0.35, green: 0.34, blue: 0.91)
-    static let canvas = Color(nsColor: .controlBackgroundColor)
-    static let gradient = LinearGradient(colors: [Color(red: 0.64, green: 0.39, blue: 0.98), Color(red: 0.26, green: 0.44, blue: 0.99)], startPoint: .topLeading, endPoint: .bottomTrailing)
-}
-struct LingoMark: View {
-    var size: CGFloat = 44
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.31).fill(LingoTheme.gradient)
-            .overlay(Image(systemName: "at").font(.system(size: size * 0.65, weight: .medium)).foregroundStyle(.white))
-            .frame(width: size, height: size)
+    private var paneSelection: Binding<AppState.MainPane?> {
+        Binding(
+            get: { state.mainPane },
+            set: { if let pane = $0 { state.mainPane = pane } }
+        )
     }
-}
-struct WorkspaceHeading: View {
-    let eyebrow: String; let title: String; let subtitle: String
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(eyebrow).font(.system(size: 10, weight: .semibold)).tracking(2).foregroundStyle(LingoTheme.accent)
-            Text(title).font(.system(size: 28, weight: .bold))
-            Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 200, ideal: 215, max: 250)
+        } detail: {
+            detailContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(LingoTheme.canvas)
+                .navigationTitle(state.mainPane.title)
+                .toolbar {
+                    ToolbarItemGroup(placement: .automatic) {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(settings.localOnly ? Color.green : Color.accentColor)
+                                .frame(width: 6, height: 6)
+                            Text(settings.localOnly ? "仅本地模式" : settings.providerID.shortName)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.primary.opacity(0.05), in: Capsule())
+
+                        Button {
+                            settings.showCapsule = true
+                            MainWindowController.shared.hide()
+                        } label: {
+                            Label("收起到胶囊", systemImage: "pip.enter")
+                        }
+                        .help("隐藏主窗口并显示桌面胶囊")
+                    }
+                }
+        }
+        .frame(minWidth: 960, minHeight: 640)
     }
-}
-extension View {
-    func lingoCard() -> some View {
-        self.padding(20).background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.055)))
+
+    private var sidebar: some View {
+        List(selection: paneSelection) {
+            Section("工作区") {
+                sidebarRow(.home)
+                sidebarRow(.editor)
+                sidebarRow(.websites)
+                sidebarRow(.documents)
+                sidebarRow(.screen)
+            }
+            Section("智能与实时") {
+                sidebarRow(.ai)
+                sidebarRow(.live)
+                if state.page != nil || state.busy || state.phase == .failed || state.mainPane == .translate {
+                    sidebarRow(.translate)
+                }
+            }
+            Section("应用") {
+                sidebarRow(.settings)
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Divider()
+                HStack(spacing: 8) {
+                    LingoMark(size: 24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("LingoOS")
+                            .font(.subheadline.weight(.semibold))
+                        Text(settings.localOnly ? "本地离线引擎" : settings.providerID.shortName)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            }
+        }
+    }
+
+    private func sidebarRow(_ pane: AppState.MainPane) -> some View {
+        Label(pane.title, systemImage: pane.icon)
+            .tag(pane)
+    }
+
+    private var detailContent: some View {
+        VStack(spacing: 0) {
+            if let error = state.contextError {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(error)
+                        .font(.callout)
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Button("关闭") { state.contextError = nil }
+                        .buttonStyle(.borderless)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Color.orange.opacity(0.10))
+                Divider()
+            }
+
+            Group {
+                switch state.mainPane {
+                case .home: HomePane()
+                case .editor: TextWorkspacePane()
+                case .screen: ScreenWorkspacePane()
+                case .translate: TranslatePane()
+                case .websites: WebsitesPane()
+                case .documents: DocumentsPane()
+                case .live: LivePane()
+                case .ai: AIPane(model: aiAssistant)
+                case .settings: SettingsPane()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }

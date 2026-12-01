@@ -30,7 +30,7 @@ struct HotkeyField: NSViewRepresentable {
 
     final class RecorderView: NSView {
         var onKey: ((UInt16, NSEvent.ModifierFlags) -> Void)?
-        var displayString: String = "" { didSet { needsDisplay = true } }
+        var displayString: String = "" { didSet { refresh() } }
 
         private let label = NSTextField(labelWithString: "")
         private var tracking = false

@@ -360,20 +360,125 @@ struct OpenAICompatibleProvider: TranslateProvider {
 }
 
 extension OpenAICompatibleProvider {
-    /// Reading mode: distil the page into a structured summary instead of translating it.
-    /// Requires an LLM backend (summarisation is not something a MT engine can do).
-    func summarize(_ text: String,
-                   into language: TargetLanguage,
-                   config: ProviderConfig) async throws -> String {
-        guard !config.localOnly else { throw TranslateError.notConfigured("仅本地模式已开启；AI 增强需要关闭该模式后使用所配置的模型。") }
-        guard isConfigured(config) else { throw TranslateError.notConfigured("LLM API Key（总结需要 LLM 后端）") }
+    typealias StreamDelta = @MainActor @Sendable (String) -> Void
+
+    private func chatURL(config: ProviderConfig) throws -> URL {
+        guard isConfigured(config) else { throw TranslateError.notConfigured("LLM API Key") }
         let baseURL = config.openAIBaseURL.hasSuffix("/")
             ? String(config.openAIBaseURL.dropLast())
             : config.openAIBaseURL
         guard let url = URL(string: baseURL + "/chat/completions") else {
             throw TranslateError.notConfigured("LLM Base URL 不合法")
         }
+        return url
+    }
 
+    private func performChat(url: URL,
+                             body: [String: Any],
+                             config: ProviderConfig,
+                             timeout: TimeInterval,
+                             hasAttachments: Bool = false,
+                             errorLabel: String,
+                             onDelta: StreamDelta? = nil) async throws -> String {
+        var payload = body
+        if onDelta != nil { payload["stream"] = true }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue("Bearer \(config.openAIKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        if let onDelta {
+            let (bytes, response) = try await session.bytes(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw TranslateError.badResponse(errorLabel)
+            }
+            if !(200..<300).contains(http.statusCode) {
+                var errData = Data()
+                for try await byte in bytes {
+                    errData.append(byte)
+                    if errData.count >= 4096 { break }
+                }
+                let responseText = String(data: errData, encoding: .utf8) ?? ""
+                if hasAttachments, [400, 404, 415, 422].contains(http.statusCode) {
+                    throw TranslateError.badResponse("当前模型或接口不支持图片理解。可更换支持视觉的模型后重试。\n\(responseText.prefix(240))")
+                }
+                throw TranslateError.http(status: http.statusCode, body: responseText)
+            }
+
+            var accumulated = ""
+            var rawLines: [String] = []
+            var sawSSE = false
+            for try await line in bytes.lines {
+                try Task.checkCancellation()
+                let trimmedLine = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmedLine.isEmpty { continue }
+                if trimmedLine.hasPrefix("data:") {
+                    sawSSE = true
+                    let rawJSON = trimmedLine.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                    if rawJSON == "[DONE]" { break }
+                    guard let frameData = rawJSON.data(using: .utf8),
+                          let frame = try? JSONSerialization.jsonObject(with: frameData) as? [String: Any],
+                          let choices = frame["choices"] as? [[String: Any]],
+                          let first = choices.first else { continue }
+                    let deltaText = ((first["delta"] as? [String: Any])?["content"] as? String)
+                        ?? ((first["message"] as? [String: Any])?["content"] as? String)
+                    if let deltaText, !deltaText.isEmpty {
+                        accumulated += deltaText
+                        await onDelta(deltaText)
+                    }
+                } else if !sawSSE {
+                    rawLines.append(line)
+                }
+            }
+
+            if sawSSE {
+                let finalText = accumulated.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !finalText.isEmpty else { throw TranslateError.badResponse(errorLabel) }
+                return finalText
+            }
+            let fallbackText = rawLines.joined(separator: "\n")
+            guard let fallbackData = fallbackText.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: fallbackData) as? [String: Any],
+                  let choices = object["choices"] as? [[String: Any]],
+                  let message = choices.first?["message"] as? [String: Any],
+                  let content = message["content"] as? String,
+                  !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw TranslateError.badResponse(errorLabel)
+            }
+            let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+            await onDelta(trimmed)
+            return trimmed
+        }
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let responseText = String(data: data, encoding: .utf8) ?? ""
+            if hasAttachments, [400, 404, 415, 422].contains(status) {
+                throw TranslateError.badResponse("当前模型或接口不支持图片理解。可更换支持视觉的模型后重试。\n\(responseText.prefix(240))")
+            }
+            throw TranslateError.http(status: status, body: responseText)
+        }
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let choices = object["choices"] as? [[String: Any]],
+              let message = choices.first?["message"] as? [String: Any],
+              let content = message["content"] as? String,
+              !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw TranslateError.badResponse(errorLabel)
+        }
+        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Reading mode: distil the page into a structured summary instead of translating it.
+    /// Requires an LLM backend (summarisation is not something a MT engine can do).
+    func summarize(_ text: String,
+                   into language: TargetLanguage,
+                   config: ProviderConfig,
+                   onDelta: StreamDelta? = nil) async throws -> String {
+        guard !config.localOnly else { throw TranslateError.notConfigured("仅本地模式已开启；AI 增强需要关闭该模式后使用所配置的模型。") }
+        let url = try chatURL(config: config)
         let body: [String: Any] = [
             "model": config.openAIModel,
             "temperature": 0.3,
@@ -394,25 +499,14 @@ extension OpenAICompatibleProvider {
                 ["role": "user", "content": String(text.prefix(16_000))],
             ],
         ]
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 120
-        request.setValue("Bearer \(config.openAIKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw TranslateError.http(status: (response as? HTTPURLResponse)?.statusCode ?? -1,
-                                      body: String(data: data, encoding: .utf8) ?? "")
-        }
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = object["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String, !content.isEmpty else {
-            throw TranslateError.badResponse(String(data: data.prefix(200), encoding: .utf8) ?? "")
-        }
-        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await performChat(
+            url: url,
+            body: body,
+            config: config,
+            timeout: 120,
+            errorLabel: "总结返回无法解析",
+            onDelta: onDelta
+        )
     }
 }
 
@@ -420,16 +514,12 @@ extension OpenAICompatibleProvider {
     func aiAction(_ action: String,
                   text: String,
                   question: String?,
-                  config: ProviderConfig) async throws -> String {
+                  config: ProviderConfig,
+                  onDelta: StreamDelta? = nil) async throws -> String {
         guard !config.localOnly else {
             throw TranslateError.notConfigured("仅本地模式已开启；AI 增强需要关闭该模式后使用所配置的模型。")
         }
-        guard isConfigured(config) else { throw TranslateError.notConfigured("LLM API Key") }
-        let baseURL = config.openAIBaseURL.hasSuffix("/")
-            ? String(config.openAIBaseURL.dropLast()) : config.openAIBaseURL
-        guard let url = URL(string: baseURL + "/chat/completions") else {
-            throw TranslateError.notConfigured("LLM Base URL 不合法")
-        }
+        let url = try chatURL(config: config)
         let glossary = config.glossary
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -451,24 +541,14 @@ extension OpenAICompatibleProvider {
                 ["role": "user", "content": user],
             ],
         ]
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 120
-        request.setValue("Bearer \(config.openAIKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw TranslateError.http(status: (response as? HTTPURLResponse)?.statusCode ?? -1,
-                                      body: String(data: data, encoding: .utf8) ?? "")
-        }
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = object["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String else {
-            throw TranslateError.badResponse("AI 返回无法解析")
-        }
-        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await performChat(
+            url: url,
+            body: body,
+            config: config,
+            timeout: 120,
+            errorLabel: "AI 返回无法解析",
+            onDelta: onDelta
+        )
     }
 
     /// Multi-turn assistant used by the main workspace. The optional subject remains stable
@@ -477,16 +557,12 @@ extension OpenAICompatibleProvider {
                              history: [ExplanationMessage],
                              prompt: String,
                              attachments: [ExplanationAttachment],
-                             config: ProviderConfig) async throws -> String {
+                             config: ProviderConfig,
+                             onDelta: StreamDelta? = nil) async throws -> String {
         guard !config.localOnly else {
             throw TranslateError.notConfigured("仅本地模式已开启；AI 对话和图片理解需要关闭该模式后使用所配置的模型。")
         }
-        guard isConfigured(config) else { throw TranslateError.notConfigured("LLM API Key") }
-        let baseURL = config.openAIBaseURL.hasSuffix("/")
-            ? String(config.openAIBaseURL.dropLast()) : config.openAIBaseURL
-        guard let url = URL(string: baseURL + "/chat/completions") else {
-            throw TranslateError.notConfigured("LLM Base URL 不合法")
-        }
+        let url = try chatURL(config: config)
 
         let glossary = config.glossary
             .split(whereSeparator: \.isNewline)
@@ -522,30 +598,15 @@ extension OpenAICompatibleProvider {
             "temperature": 0.4,
             "messages": messages,
         ]
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = attachments.isEmpty ? 120 : 180
-        request.setValue("Bearer \(config.openAIKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-            let responseText = String(data: data, encoding: .utf8) ?? ""
-            if !attachments.isEmpty, [400, 404, 415, 422].contains(status) {
-                throw TranslateError.badResponse("当前模型或接口不支持图片理解。可更换支持视觉的模型后重试。\n\(responseText.prefix(240))")
-            }
-            throw TranslateError.http(status: status, body: responseText)
-        }
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = object["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String,
-              !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw TranslateError.badResponse("AI 对话返回无法解析")
-        }
-        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await performChat(
+            url: url,
+            body: body,
+            config: config,
+            timeout: attachments.isEmpty ? 120 : 180,
+            hasAttachments: !attachments.isEmpty,
+            errorLabel: "AI 对话返回无法解析",
+            onDelta: onDelta
+        )
     }
 
     /// Follow-up conversation for an explanation. User turns may contain screenshots or images
@@ -556,16 +617,12 @@ extension OpenAICompatibleProvider {
                              history: [ExplanationMessage],
                              question: String,
                              attachments: [ExplanationAttachment],
-                             config: ProviderConfig) async throws -> String {
+                             config: ProviderConfig,
+                             onDelta: StreamDelta? = nil) async throws -> String {
         guard !config.localOnly else {
             throw TranslateError.notConfigured("仅本地模式已开启；连续追问和图片理解需要关闭该模式后使用所配置的模型。")
         }
-        guard isConfigured(config) else { throw TranslateError.notConfigured("LLM API Key") }
-        let baseURL = config.openAIBaseURL.hasSuffix("/")
-            ? String(config.openAIBaseURL.dropLast()) : config.openAIBaseURL
-        guard let url = URL(string: baseURL + "/chat/completions") else {
-            throw TranslateError.notConfigured("LLM Base URL 不合法")
-        }
+        let url = try chatURL(config: config)
 
         let glossary = config.glossary
             .split(whereSeparator: \.isNewline)
@@ -603,30 +660,15 @@ extension OpenAICompatibleProvider {
             "temperature": 0.35,
             "messages": messages,
         ]
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = attachments.isEmpty ? 120 : 180
-        request.setValue("Bearer \(config.openAIKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-            let responseText = String(data: data, encoding: .utf8) ?? ""
-            if !attachments.isEmpty, [400, 404, 415, 422].contains(status) {
-                throw TranslateError.badResponse("当前模型或接口不支持图片理解。可更换支持视觉的模型后重试。\n\(responseText.prefix(240))")
-            }
-            throw TranslateError.http(status: status, body: responseText)
-        }
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = object["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String,
-              !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw TranslateError.badResponse("连续追问返回无法解析")
-        }
-        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await performChat(
+            url: url,
+            body: body,
+            config: config,
+            timeout: attachments.isEmpty ? 120 : 180,
+            hasAttachments: !attachments.isEmpty,
+            errorLabel: "连续追问返回无法解析",
+            onDelta: onDelta
+        )
     }
 
     static func visionContent(text: String, attachments: [ExplanationAttachment]) -> Any {
@@ -645,14 +687,12 @@ extension OpenAICompatibleProvider {
 
 extension OpenAICompatibleProvider {
     /// UNDERSTAND mode: not just a translation, but what the terms mean and what to do next.
-    func explain(_ source: String, translation: String, config: ProviderConfig) async throws -> String {
+    func explain(_ source: String,
+                 translation: String,
+                 config: ProviderConfig,
+                 onDelta: StreamDelta? = nil) async throws -> String {
         guard !config.localOnly else { throw TranslateError.notConfigured("仅本地模式已开启；AI 增强需要关闭该模式后使用所配置的模型。") }
-        guard isConfigured(config) else { throw TranslateError.notConfigured("LLM API Key") }
-        let baseURL = config.openAIBaseURL.hasSuffix("/")
-            ? String(config.openAIBaseURL.dropLast()) : config.openAIBaseURL
-        guard let url = URL(string: baseURL + "/chat/completions") else {
-            throw TranslateError.notConfigured("LLM Base URL 不合法")
-        }
+        let url = try chatURL(config: config)
         let body: [String: Any] = [
             "model": config.openAIModel,
             "temperature": 0.3,
@@ -668,24 +708,14 @@ extension OpenAICompatibleProvider {
                 ["role": "user", "content": "原文:\n\(source)\n\n译文:\n\(translation)"],
             ],
         ]
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 90
-        request.setValue("Bearer \(config.openAIKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw TranslateError.http(status: (response as? HTTPURLResponse)?.statusCode ?? -1,
-                                      body: String(data: data, encoding: .utf8) ?? "")
-        }
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = object["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let content = message["content"] as? String else {
-            throw TranslateError.badResponse("解释返回无法解析")
-        }
-        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await performChat(
+            url: url,
+            body: body,
+            config: config,
+            timeout: 90,
+            errorLabel: "解释返回无法解析",
+            onDelta: onDelta
+        )
     }
 }
 

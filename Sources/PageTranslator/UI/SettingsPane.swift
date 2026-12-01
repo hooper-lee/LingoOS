@@ -9,20 +9,31 @@ struct SettingsPane: View {
     @EnvironmentObject private var state: AppState
 
     var body: some View {
-        TabView {
-            GeneralTab()
-                .tabItem { Label("通用", systemImage: "gearshape") }
-            BackendTab()
-                .tabItem { Label("翻译后端", systemImage: "arrow.left.arrow.right") }
-            CaptureTab()
-                .tabItem { Label("抓取", systemImage: "doc.text.viewfinder") }
-            HotkeyTab()
-                .tabItem { Label("快捷键", systemImage: "keyboard") }
-            PermissionsTab()
-                .tabItem { Label("权限与关于", systemImage: "lock.shield") }
+        VStack(spacing: 0) {
+            Picker("设置分类", selection: $state.settingsTab) {
+                ForEach(AppState.SettingsTab.allCases) { tab in
+                    Text(tab.rawValue).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 480)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            Group {
+                switch state.settingsTab {
+                case .general: GeneralTab()
+                case .backend: BackendTab()
+                case .capture: CaptureTab()
+                case .hotkeys: HotkeyTab()
+                case .permissions: PermissionsTab()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environmentObject(settings)
         .environmentObject(state)
     }
@@ -99,6 +110,32 @@ private struct GeneralTab: View {
 
             }
 
+            Section("快捷触发与阅读体验") {
+                Toggle("输入框连按 3 次空格原地翻译", isOn: $settings.tripleSpaceTranslateEnabled)
+                Text("在任意外部输入框写完内容后连敲 3 下空格，自动去掉末尾空格并原地替换为目标语言（原应用 ⌘Z 可撤销）。")
+                    .font(.caption).foregroundStyle(.secondary)
+
+                Toggle("双击 ⌘C 快速翻译剪贴板", isOn: $settings.doubleCmdCTranslateEnabled)
+                Text("在其他应用中连续按两次 ⌘C，立即弹出翻译卡片，无需常驻划词条也可快速查译。")
+                    .font(.caption).foregroundStyle(.secondary)
+
+                Toggle("输入翻译显示回译校验", isOn: $settings.inputBackTranslationEnabled)
+                Text("使用 ⌥↩ 生成外文回复后，自动将译文回译对比，确认语气和含义无误再插入。")
+                    .font(.caption).foregroundStyle(.secondary)
+
+                Toggle("划选单词自动切换词典模式", isOn: $settings.autoDictionaryMode)
+                Text("划选 1-2 个单词或短语时，额外展示音标（支持美/英发音）、词性释义、搭配与双语例句。")
+                    .font(.caption).foregroundStyle(.secondary)
+
+                Toggle("截图 OCR 智能合并段落断行", isOn: $settings.ocrSmartUnwrap)
+                Text("自动合并论文/网页截图中的硬换行与英文连字符断词，识别双栏排版顺序。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("划词自定义 Prompt 动作") {
+                CustomSelectionActionsEditor()
+            }
+
             Section("网页就地对照样式") {
                 Picker("注入方式", selection: $settings.injectStyle) {
                     ForEach(InjectStyle.allCases) { style in
@@ -166,8 +203,31 @@ struct BackendTab: View {
                 Toggle("失败时自动回退到 Apple 离线翻译", isOn: $settings.fallbackToApple)
             }
 
+            Section("多引擎并行对比") {
+                Toggle("划词翻译时自动展开多引擎对比", isOn: $settings.multiEngineCompareEnabled)
+                HStack(spacing: 16) {
+                    ForEach(ProviderID.allCases) { provider in
+                        Toggle(provider.shortName, isOn: Binding(
+                            get: { settings.compareProviderIDs.contains(provider) },
+                            set: { included in
+                                var list = settings.compareProviderIDs
+                                if included {
+                                    if !list.contains(provider) { list.append(provider) }
+                                } else {
+                                    list.removeAll { $0 == provider }
+                                }
+                                settings.compareProviderIDs = list
+                            }
+                        ))
+                        .toggleStyle(.checkbox)
+                    }
+                }
+                Text("可在划词卡片底部随时点击「多引擎对比」查看各引擎并发译文，未开启自动展开时按需对比。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
             Section("Apple 翻译（离线 / 免费）") {
-                Text("需要 macOS 26+，并在「系统设置 → 通用 → 语言与地区 → 翻译语言」中下载对应语言包。无需任何 API Key。")
+                Text("需要 macOS 15+，并在「系统设置 → 通用 → 语言与地区 → 翻译语言」中下载对应语言包。无需任何 API Key。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -241,9 +301,12 @@ struct BackendTab: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("附加人格指令（可选）").font(.caption).foregroundStyle(.secondary)
                     TextEditor(text: $settings.qwenRealtimeInstructions)
-                        .font(.system(size: 12))
+                        .font(.callout)
+                        .scrollContentBackground(.hidden)
+                        .padding(6)
                         .frame(minHeight: 54)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.22)))
+                        .background(LingoTheme.textSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(LingoTheme.hairline.opacity(0.65)))
                 }
                 HStack {
                     Button(testingVoice ? "连接中…" : "测试实时语音连接") { testRealtimeVoice() }
@@ -269,8 +332,11 @@ struct BackendTab: View {
                     .foregroundStyle(.secondary)
                 TextEditor(text: $settings.glossary)
                     .font(.system(.callout, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .padding(6)
                     .frame(minHeight: 90)
-                    .border(Color.secondary.opacity(0.3))
+                    .background(LingoTheme.textSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(LingoTheme.hairline.opacity(0.65)))
             }
         }
         .formStyle(.grouped)
@@ -330,10 +396,10 @@ struct BackendTab: View {
 
     private func capabilityPill(_ title: String, icon: String) -> some View {
         Label(title, systemImage: icon)
-            .font(.system(size: 10, weight: .medium))
-            .padding(.horizontal, 8).padding(.vertical, 6)
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 8).padding(.vertical, 4)
             .foregroundStyle(Color.green)
-            .background(Color.green.opacity(0.08), in: Capsule())
+            .background(Color.green.opacity(0.10), in: Capsule())
     }
 
     private var llmTestAllowed: Bool {
@@ -357,9 +423,9 @@ struct BackendTab: View {
             Text(title)
             Image(systemName: symbol).foregroundStyle(color)
         }
-        .font(.system(size: 10, weight: .medium))
-        .padding(.horizontal, 8).padding(.vertical, 6)
-        .background(color.opacity(0.08), in: Capsule())
+        .font(.caption.weight(.medium))
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(color.opacity(0.10), in: Capsule())
         .help(detail ?? (state == .supported ? "实测支持" : state == .unknown ? "尚未检测" : "实测未通过"))
     }
 }
@@ -415,10 +481,13 @@ private struct HotkeyTab: View {
         Form {
             Section("固定入口") {
                 LabeledContent("截图翻译", value: "⌥S")
+                LabeledContent("截图仅提字（纯 OCR）", value: "⌥⇧S")
                 LabeledContent("输入翻译", value: "⌥Enter")
+                LabeledContent("输入框原地翻译", value: "连按 3 次空格")
+                LabeledContent("快捷翻译剪贴板", value: "连按两次 ⌘C")
                 LabeledContent("总结当前页面", value: "⌥⌘S")
                 LabeledContent("打开完整工作台（应用内）", value: "⌘0")
-                Text("点击菜单栏图标打开工作台；右键打开快捷操作。自定义快捷键请避开以上组合。")
+                Text("单击菜单栏图标打开快捷操作；右键打开完整工作台。自定义快捷键请避开以上组合。")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if !hotkeys.registrationIssues.isEmpty {
@@ -724,5 +793,92 @@ private struct SiteRulesEditor: View {
                 .foregroundStyle(.secondary)
         }
         .onChange(of: rules) { _, newValue in SiteRuleStore.rules = newValue }
+    }
+}
+
+private struct CustomSelectionActionsEditor: View {
+    @EnvironmentObject private var settings: AppSettings
+    @State private var title = ""
+    @State private var icon = "wand.and.stars"
+    @State private var prompt = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if settings.customSelectionActions.isEmpty {
+                Text("当前没有自定义动作，可在下方添加，或恢复默认示例。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach($settings.customSelectionActions) { $action in
+                    HStack(alignment: .top, spacing: 10) {
+                        Toggle("", isOn: $action.enabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                        Image(systemName: action.icon)
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 18)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(action.title)
+                                .font(.callout.weight(.medium))
+                            Text(action.prompt)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                        Spacer()
+                        Button {
+                            settings.customSelectionActions.removeAll { $0.id == action.id }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+
+            Divider()
+
+            HStack(spacing: 8) {
+                TextField("按钮名称（如：提炼要点）", text: $title)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 170)
+                Picker("图标", selection: $icon) {
+                    ForEach(CustomSelectionAction.iconChoices, id: \.self) { symbol in
+                        Label(symbol, systemImage: symbol).tag(symbol)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 130)
+                Spacer()
+            }
+
+            TextField("Prompt 指令（例如：请用三点总结核心结论，并列出待办事项）", text: $prompt)
+                .textFieldStyle(.roundedBorder)
+
+            HStack {
+                Button("添加动作") {
+                    let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let cleanPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !cleanTitle.isEmpty, !cleanPrompt.isEmpty else { return }
+                    settings.customSelectionActions.append(
+                        CustomSelectionAction(title: cleanTitle, icon: icon, prompt: cleanPrompt)
+                    )
+                    title = ""
+                    prompt = ""
+                }
+                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                          || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                Button("恢复默认示例") {
+                    settings.customSelectionActions = CustomSelectionAction.defaultActions
+                }
+                .buttonStyle(.borderless)
+            }
+            Text("启用的前 2 个自定义动作会直接显示在划词工具条上，更多动作收入工具条右侧「…」菜单。拖动任意浮层会自动固定。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 }

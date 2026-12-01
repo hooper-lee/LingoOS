@@ -27,6 +27,7 @@ final class GlobalOverlayController: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var statusMessage = "双语覆盖 · 保持点击与滚动 · 辅助功能读取"
     private var generation = UUID()
+    private var lastSignature = ""
 
     func toggle() { isRunning ? stop() : start() }
 
@@ -44,10 +45,11 @@ final class GlobalOverlayController: ObservableObject {
         window.hasShadow = false
         window.ignoresMouseEvents = true
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        window.contentView = NSHostingController(rootView: GlobalOverlayView(controller: self)).view
+        window.contentViewController = NSHostingController(rootView: GlobalOverlayView(controller: self))
         window.orderFrontRegardless()
         self.window = window
         isRunning = true
+        lastSignature = ""
         generation = UUID()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in await self?.refresh() }
@@ -57,6 +59,7 @@ final class GlobalOverlayController: ObservableObject {
 
     func stop() {
         isRunning = false; generation = UUID()
+        lastSignature = ""
         statusMessage = "全局翻译已关闭"
         timer?.invalidate()
         timer = nil
@@ -70,13 +73,18 @@ final class GlobalOverlayController: ObservableObject {
         busy = true
         defer { busy = false }
         guard let app = AppleScriptRunner.frontmostApp(),
-              app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+              app.bundleIdentifier != Bundle.main.bundleIdentifier else {
+            labels = []
+            lastSignature = ""
+            return
+        }
 
         let token = generation
-        labels = []
         var collected = Self.collectTexts(pid: app.processIdentifier)
         if collected.isEmpty, let rect = AccessibilityCapture.frontWindowRect() {
             guard Permissions.screenRecordingGranted else {
+                labels = []
+                lastSignature = ""
                 statusMessage = "此应用需要 OCR；使用截图翻译授权屏幕录制后可自动兼容。"
                 return
             }
@@ -88,9 +96,18 @@ final class GlobalOverlayController: ObservableObject {
             if isRunning, generation == token { window?.orderFrontRegardless() }
         }
         guard !collected.isEmpty else {
+            labels = []
+            lastSignature = ""
             statusMessage = "当前画面没有可翻译文字。"; return
         }
         let settings = AppSettings.shared
+        let signature = Self.makeSignature(
+            pid: app.processIdentifier,
+            target: settings.targetLanguageCode,
+            provider: settings.providerID.rawValue,
+            items: collected
+        )
+        if signature == lastSignature && !labels.isEmpty { return }
         let sources = collected.map(\.text)
         do {
             let result = try await TranslateRouter.translate(texts: sources,
@@ -104,16 +121,23 @@ final class GlobalOverlayController: ObservableObject {
             var next: [OverlayLabel] = []
             for (index, item) in collected.enumerated() where index < result.texts.count {
                 guard result.texts[index] != item.text else { continue }
-                next.append(OverlayLabel(id: "\(index)-\(item.rect.origin.x)-\(item.rect.origin.y)",
+                next.append(OverlayLabel(id: "\(index)-\(Int(item.rect.origin.x))-\(Int(item.rect.origin.y))",
                                          rect: item.rect,
                                          source: item.text,
                                          translation: result.texts[index]))
             }
+            lastSignature = signature
             labels = next
         } catch {
             statusMessage = error.localizedDescription
             Log.warn("global overlay translate failed: \(error.localizedDescription)")
         }
+    }
+
+    private static func makeSignature(pid: pid_t, target: String, provider: String, items: [Collected]) -> String {
+        let body = items.map { "\($0.text)@\(Int($0.rect.minX.rounded())):\(Int($0.rect.minY.rounded())):\(Int($0.rect.width.rounded()))" }
+            .joined(separator: "|")
+        return "\(pid)-\(target)-\(provider)-\(body)"
     }
 
     // MARK: - AX collection
@@ -190,21 +214,27 @@ struct GlobalOverlayView: View {
                     // AX frames are bottom-left origin; SwiftUI is top-left.
                     let bounds = NSScreen.screens.map(\.frame).reduce(CGRect.null) { $0.union($1) }
                     let y = bounds.maxY - (NSScreen.screens.first?.frame.maxY ?? 0) + label.rect.minY
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(label.translation)
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.blue)
+                            .foregroundStyle(Color.accentColor)
+                            .lineLimit(3)
                         Text(label.source)
-                            .font(.system(size: 9))
+                            .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 3)
+                    .frame(maxWidth: 320, alignment: .leading)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
                     .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .fill(.regularMaterial)
-                            .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+                            .shadow(color: .black.opacity(0.14), radius: 4, y: 1)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 0.5)
                     )
                     .position(x: label.rect.midX - bounds.minX, y: y + label.rect.height / 2)
                 }

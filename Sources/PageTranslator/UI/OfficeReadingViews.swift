@@ -5,58 +5,81 @@ import AppKit
 struct OfficeReadingToolbar: View {
     @ObservedObject var controller: OfficeReadingController
     @ObservedObject var page: OfficeReadingPage
-    private let accent = Color(red: 0.37, green: 0.32, blue: 0.96)
     var body: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Text("LingoOS").font(.system(size: 15, weight: .semibold)).foregroundStyle(accent)
-                        .overlay(FloatingPanelDragHandle(onDrag: controller.pinBar)).help(controller.documentTitle + " · 拖动面板")
+                HStack(spacing: 10) {
+                    Text("LingoOS")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .overlay(FloatingPanelDragHandle(onDrag: controller.pinBar))
+                        .help(controller.documentTitle + " · 拖动面板")
+
                     Picker("目标语言", selection: Binding(get: { controller.targetLanguageCode }, set: { controller.targetLanguageCode = $0; controller.changeLanguage() })) {
                         ForEach(TargetLanguage.catalog) { Text($0.name).tag($0.code) }
-                    }.labelsHidden().frame(width: 126).tint(accent)
-                        .disabled(controller.selectionLoading || controller.result?.writing == true || controller.result?.didWrite == true)
-                    ZStack {
-                        HStack(spacing: 5) {
-                            Image(systemName: "line.3.horizontal").font(.system(size: 9))
-                            Text("拖动").font(.system(size: 9))
-                        }.foregroundStyle(.tertiary).allowsHitTesting(false)
-                        FloatingPanelDragHandle(onDrag: controller.pinBar)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .help("按住空白处拖动翻译导航")
+                    .labelsHidden()
+                    .frame(width: 126)
+                    .disabled(controller.selectionLoading || controller.result?.writing == true || controller.result?.didWrite == true)
+
+                    FloatingPanelDragHandle(onDrag: controller.pinBar)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .help("按住空白处拖动控制条")
+
                     if proxy.size.width >= 540 { scope }
-                    Button { controller.stop() } label: { Image(systemName: "xmark").font(.system(size: 12)).frame(width: 24, height: 28) }
-                        .buttonStyle(.plain).foregroundStyle(.secondary).help("关闭文档翻译")
-                        .disabled(controller.result?.writing == true)
-                }.padding(.horizontal, 16).frame(height: 44)
-                if proxy.size.width < 540 { HStack { scope; Spacer() }.padding(.horizontal, 16).frame(height: 36) }
+
+                    Button { controller.stop() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .buttonStyle(MacIconButtonStyle())
+                    .help("关闭文档翻译")
+                    .disabled(controller.result?.writing == true)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+
+                if proxy.size.width < 540 {
+                    HStack { scope; Spacer() }
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                }
+
                 HStack(spacing: 8) {
                     if controller.hasSelection { selectionActions } else { pageActions }
                     Spacer(minLength: 0)
                     more
-                }.padding(.horizontal, 13).frame(height: 40)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+
                 HStack(spacing: 7) {
                     if controller.selectionLoading || controller.result?.state == .loading || (controller.result == nil && !controller.hasSelection && controller.busy) {
                         ProgressView().controlSize(.mini)
                     } else {
                         Image(systemName: controller.result?.state == .failed ? "exclamationmark.circle" : controller.hasSelection ? "text.cursor" : "checkmark")
-                            .foregroundStyle(controller.result?.state == .failed ? .orange : accent)
+                            .foregroundStyle(controller.result?.state == .failed ? Color.orange : Color.accentColor)
                     }
                     Text(status).lineLimit(1).help(status)
                     Spacer(minLength: 0)
                     if !controller.hasSelection && controller.result == nil && (controller.phase == .failed || controller.phase == .waiting) {
-                        Button("刷新") { controller.refresh() }.buttonStyle(.plain).foregroundStyle(accent)
+                        Button("刷新") { controller.refresh() }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(Color.accentColor)
                     }
-                }.font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 17).frame(height: 35)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 15)
+                .frame(height: 35)
+
                 if let result = controller.result {
-                    Divider().opacity(0.45)
+                    Divider()
                     OfficeInlineResult(model: result).id(ObjectIdentifier(result))
                 }
             }
-        }.background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(accent.opacity(0.18)))
+        }
+        .floatingPanelShell(cornerRadius: 14)
     }
     private var status: String {
         if controller.selectionLoading { return "正在读取选中文字…" }
@@ -74,11 +97,17 @@ struct OfficeReadingToolbar: View {
     private var scope: some View {
         HStack(spacing: 8) {
             Text(controller.hasSelection ? "选中文字" : "当前可见页")
-                .font(.system(size: 11, weight: .medium)).foregroundStyle(accent)
-                .padding(.horizontal, 9).padding(.vertical, 5).background(accent.opacity(0.07), in: Capsule())
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Color.accentColor)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Color.accentColor.opacity(0.10), in: Capsule())
             if controller.hasSelection || controller.result != nil {
-                Button("返回当前页") { controller.returnToPage() }.font(.system(size: 11)).buttonStyle(.plain)
-                    .foregroundStyle(.secondary).disabled(controller.result?.writing == true)
+                Button("返回当前页") { controller.returnToPage() }
+                    .font(.caption)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .disabled(controller.result?.writing == true)
             }
         }
     }
@@ -99,11 +128,13 @@ struct OfficeReadingToolbar: View {
     }
     private func action(_ title: String, selected: Bool = false, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            Text(title).font(.system(size: 13, weight: .medium)).fixedSize()
-                .padding(.horizontal, 10).frame(height: 31)
-                .foregroundStyle(selected ? accent : Color.primary)
-                .background(selected ? accent.opacity(0.09) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-        }.buttonStyle(.plain)
+            Text(title)
+                .font(.system(size: 12.5, weight: .medium))
+                .fixedSize()
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+        }
+        .buttonStyle(MacHoverButtonStyle(selected: selected, cornerRadius: 7))
     }
     private var more: some View {
         Menu {
@@ -118,7 +149,9 @@ struct OfficeReadingToolbar: View {
             Divider()
             Button("导出整份译本", action: LingoActions.exportCurrentDocument)
             Button("打开工作台") { MainWindowController.shared.show(pane: .documents) }
-        } label: { Text("更多").font(.system(size: 12)) }.menuStyle(.borderlessButton).fixedSize()
+        } label: { Text("更多").font(.system(size: 12)) }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
             .disabled(controller.selectionActionBusy)
     }
 }
@@ -127,88 +160,152 @@ struct OfficeReadingToolbar: View {
 private struct OfficeInlineResult: View {
     @ObservedObject var model: SelectionCardModel
     @State private var showSource = false
-    private let accent = Color(red: 0.37, green: 0.32, blue: 0.96)
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Button(showSource ? "收起原文" : "查看原文 · \(model.source.count) 字") { showSource.toggle() }
-                            .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         Spacer()
                         if model.state == .done {
-                            Button { SelectionCardController.shared.speak(model.translation) } label: { Image(systemName: "speaker.wave.2") }
-                                .buttonStyle(.plain).help("朗读结果").foregroundStyle(.secondary)
+                            Button { SelectionCardController.shared.speak(model.translation) } label: {
+                                Image(systemName: "speaker.wave.2")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .buttonStyle(MacIconButtonStyle(size: 24))
+                            .help("朗读结果")
                         }
                     }
                     if showSource {
-                        Text(model.source).font(.system(size: 12)).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        Text(model.source)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
                     }
                     switch model.state {
                     case .idle, .loading:
-                        HStack { ProgressView().controlSize(.small); Text("正在生成" + model.operation.resultLabel + "…").font(.system(size: 13)).foregroundStyle(.secondary) }
+                        if !model.translation.isEmpty {
+                            Text(model.translation)
+                                .font(.body)
+                                .lineSpacing(4)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text(model.translation.isEmpty ? ("正在生成" + model.operation.resultLabel + "…") : "生成中…")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                     case .failed:
-                        Text(model.error ?? "处理失败，请重试。").font(.system(size: 13)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        Text(model.error ?? "处理失败，请重试。")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
                     case .done:
                         if model.editingTranslation && !model.didWrite {
-                            TextEditor(text: $model.translation).font(.system(size: 14)).frame(minHeight: 150)
-                                .padding(6).overlay(RoundedRectangle(cornerRadius: 8).stroke(accent.opacity(0.25)))
+                            TextEditor(text: $model.translation)
+                                .font(.body)
+                                .scrollContentBackground(.hidden)
+                                .frame(minHeight: 150)
+                                .padding(6)
+                                .background(LingoTheme.textSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.accentColor.opacity(0.45)))
                         } else {
-                            Text(model.translation).font(.system(size: 14)).lineSpacing(4)
-                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                            Text(model.translation)
+                                .font(.body)
+                                .lineSpacing(4)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
                         }
-                        if let note = model.readOnlyNote { Text(note).font(.system(size: 11)).foregroundStyle(.secondary) }
-                        if let error = model.error { Text(error).font(.system(size: 12)).foregroundStyle(.orange) }
+                        if let note = model.readOnlyNote { Text(note).font(.caption).foregroundStyle(.secondary) }
+                        if let error = model.error { Text(error).font(.callout).foregroundStyle(.orange) }
                     }
                     if model.conversationReady || !model.conversation.isEmpty {
                         ExplanationConversationHistory(model: model)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider().opacity(0.45)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Divider()
+
             if model.conversationReady {
                 ExplanationConversationComposer(model: model)
             }
             if model.operation != .explain {
-                if model.conversationReady { Divider().opacity(0.45) }
+                if model.conversationReady { Divider() }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { resultActions; Spacer(minLength: 0) }
                     ScrollView(.horizontal, showsIndicators: true) { HStack(spacing: 8) { resultActions } }
-                }.padding(.horizontal, 14).frame(height: 51)
-            }
-        }.tint(accent)
-    }
-    @ViewBuilder private var resultActions: some View {
-        if model.state == .failed {
-            chip("重试", icon: "arrow.clockwise") { SelectionCardController.shared.retry(card: model) }
-        } else {
-            chip("复制结果", icon: "doc.on.doc") {
-                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(model.translation, forType: .string)
-            }.disabled(model.state != .done)
-            if model.canWrite && model.operation.canReplace && !model.didWrite {
-                chip(model.editingTranslation ? "完成编辑" : "编辑译文", icon: "pencil") { model.editingTranslation.toggle() }
-                chip("替换选中内容", icon: "square.and.pencil", filled: true) { SelectionCardController.shared.replaceSelection(with: model.translation) }
-                chip(model.insertionTitle, icon: "plus.square") { SelectionCardController.shared.insertTranslation(model.translation) }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 51)
             }
         }
     }
-    private func chip(_ title: String, icon: String, filled: Bool = false, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Label(title, systemImage: icon).font(.system(size: 11, weight: .medium)).fixedSize()
-                .padding(.horizontal, 9).padding(.vertical, 8)
-                .foregroundStyle(filled ? Color.white : accent)
-                .background(filled ? accent : accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-        }.buttonStyle(.plain).disabled(model.writing || (model.state != .failed && (model.state != .done || model.translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)))
+    @ViewBuilder private var resultActions: some View {
+        let disabled = model.writing || (model.state != .failed && (model.state != .done || model.translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+        if model.state == .failed {
+            Button {
+                SelectionCardController.shared.retry(card: model)
+            } label: {
+                Label("重试", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.writing)
+        } else {
+            CopyActionButton(title: "复制结果", style: .bordered, font: .callout) {
+                model.translation
+            }
+            .disabled(model.writing || model.state != .done)
+
+            if model.canWrite && model.operation.canReplace && !model.didWrite {
+                Button {
+                    model.editingTranslation.toggle()
+                } label: {
+                    Label(model.editingTranslation ? "完成编辑" : "编辑译文", systemImage: "pencil")
+                }
+                .buttonStyle(.bordered)
+                .disabled(disabled)
+
+                Button {
+                    SelectionCardController.shared.replaceSelection(with: model.translation)
+                } label: {
+                    Label("替换选中内容", systemImage: "square.and.pencil")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(disabled)
+
+                Button {
+                    SelectionCardController.shared.insertTranslation(model.translation)
+                } label: {
+                    Label(model.insertionTitle, systemImage: "plus.square")
+                }
+                .buttonStyle(.bordered)
+                .disabled(disabled)
+            }
+        }
     }
 }
 
 struct OfficeHoverBubble: View {
     let text: String
     var body: some View {
-        Text(text).font(.system(size: 13)).lineSpacing(3).foregroundStyle(.white)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.horizontal, 14).padding(.vertical, 11)
-            .background(Color(red: 0.14, green: 0.14, blue: 0.23), in: RoundedRectangle(cornerRadius: 10)).clipped()
+        Text(text)
+            .font(.system(size: 13))
+            .lineSpacing(3)
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .floatingPanelShell(cornerRadius: 10)
     }
     static func size(text: String, visible: CGSize) -> CGSize {
         let width = min(380, max(180, visible.width - 24))

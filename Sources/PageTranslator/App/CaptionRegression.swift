@@ -44,6 +44,7 @@ enum CaptionRegression {
 
         let backend = CaptionTranslationFixture()
         let controller = LiveCaptionsController(preferences: nil, target: TargetLanguage.find("zh-Hans")!, timingScale: 0.02,
+            autoSummarize: false,
             translation: { text, source, target in try await backend.translate(text, source: source, target: target) })
         defer { controller.stop(flushPending: false); backend.cancelPending() }
         controller.sourceLocale = "en-US"
@@ -89,6 +90,61 @@ enum CaptionRegression {
         backend.resolve(4, "保存这个")
         try await Task.sleep(nanoseconds: 10_000_000)
         try expect(controller.lines.last?.translation == "保存这个", "Stop did not finish the pending subtitle")
+
+        try await runSummaryRegression()
+    }
+
+    @MainActor private static func runSummaryRegression() async throws {
+        let translator = CaptionTranslationFixture()
+        let summarizer = CaptionSummaryFixture()
+        let controller = LiveCaptionsController(
+            preferences: nil,
+            target: TargetLanguage.find("zh-Hans")!,
+            timingScale: 0.02,
+            autoSummarize: true,
+            translation: { text, source, target in try await translator.translate(text, source: source, target: target) },
+            summarizer: { text, target, onDelta in try await summarizer.summarize(text, target: target, onDelta: onDelta) }
+        )
+        defer {
+            controller.stop(flushPending: false)
+            translator.cancelPending()
+            summarizer.cancelPending()
+        }
+
+        controller.sourceLocale = "en-US"
+        controller.prepareTranscriptTask()
+        controller.receiveTranscript("We need to review the inventory change details.")
+        try await translator.waitForCalls(1)
+        translator.resolve(0, "我们需要核对库存变动明细。")
+        try await Task.sleep(nanoseconds: 10_000_000)
+
+        controller.receiveTranscript("We need to review the inventory change details. Please send the report today")
+        controller.stop()
+        try expect(controller.summaryState == .waitingForTranslations || controller.summaryState == .summarizing,
+                   "Stop with autoSummarize did not enter summary flow")
+        try await translator.waitForCalls(2)
+        try expect(summarizer.calls.isEmpty, "Summarizer fired before pending final translation completed")
+        translator.resolve(1, "请今天发送报告。")
+        try await summarizer.waitForCalls(1)
+        try expect(summarizer.calls[0].text.contains("请今天发送报告。"), "Summary input omitted final flushed translation")
+        summarizer.resolve(0, "一句话概括: 需核对库存变动明细并在今天发送报告。")
+        try await Task.sleep(nanoseconds: 10_000_000)
+        try expect(controller.summaryState == .ready && controller.summaryText.contains("库存变动明细"),
+                   "Caption summary did not reach ready state")
+
+        controller.summarizeTranscript()
+        try await summarizer.waitForCalls(2)
+        controller.clearHistory()
+        try expect(controller.summaryState == .idle && controller.summaryText.isEmpty, "clearHistory did not reset summary")
+        summarizer.resolve(1, "不应恢复的旧总结")
+        try await Task.sleep(nanoseconds: 10_000_000)
+        try expect(controller.summaryState == .idle && controller.summaryText.isEmpty, "Late summary restored cleared state")
+
+        controller.prepareTranscriptTask()
+        controller.receiveTranscript("Draft line before failure")
+        controller.fail(LiveCaptionsIssue(kind: .noSpeech))
+        try await Task.sleep(nanoseconds: 15_000_000)
+        try expect(summarizer.calls.count == 2, "fail() must not trigger auto-summarization")
     }
 
     private static func expect(_ value: Bool, _ message: String) throws {
@@ -120,6 +176,40 @@ enum CaptionRegression {
         throw NSError(domain: "CaptionRegression", code: 2, userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for subtitle translation \(count)"])
     }
     func resolve(_ index: Int, _ value: String) { pending.removeValue(forKey: index)?.resume(returning: value) }
+    func cancelPending() {
+        let continuations = pending.values
+        pending = [:]
+        for continuation in continuations { continuation.resume(throwing: CancellationError()) }
+    }
+}
+
+@MainActor private final class CaptionSummaryFixture {
+    struct Call {
+        let text: String
+        let target: TargetLanguage
+        let onDelta: OpenAICompatibleProvider.StreamDelta
+    }
+    var calls: [Call] = []
+    private var pending: [Int: CheckedContinuation<String, Error>] = [:]
+
+    func summarize(_ text: String, target: TargetLanguage, onDelta: @escaping OpenAICompatibleProvider.StreamDelta) async throws -> String {
+        let index = calls.count
+        calls.append(Call(text: text, target: target, onDelta: onDelta))
+        return try await withCheckedThrowingContinuation { pending[index] = $0 }
+    }
+
+    func waitForCalls(_ count: Int) async throws {
+        for _ in 0..<100 {
+            if calls.count >= count { return }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        throw NSError(domain: "CaptionRegression", code: 3, userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for caption summary \(count)"])
+    }
+
+    func resolve(_ index: Int, _ value: String) {
+        if index < calls.count { calls[index].onDelta(value) }
+        pending.removeValue(forKey: index)?.resume(returning: value)
+    }
     func cancelPending() {
         let continuations = pending.values
         pending = [:]
