@@ -119,6 +119,7 @@ final class AppSettings: ObservableObject {
         static let compareProviders = "lingo.compareProviders"
         static let ocrSmartUnwrap = "lingo.ocrSmartUnwrap"
         static let customSelectionActions = "lingo.customSelectionActions"
+        static let capsuleStyle = "lingo.capsuleStyle"
     }
 
     @Published var tripleSpaceTranslateEnabled: Bool = true {
@@ -207,6 +208,7 @@ final class AppSettings: ObservableObject {
         didSet { d.set(showSelectionToolbar, forKey: "lingo.selectionToolbar") }
     }
     @Published var showCapsule: Bool = true { didSet { d.set(showCapsule, forKey: Key.showCapsule) } }
+    @Published var capsuleStyle: CapsuleStyle = .alien { didSet { d.set(capsuleStyle.rawValue, forKey: Key.capsuleStyle) } }
     @Published var petRoaming: Bool = true { didSet { d.set(petRoaming, forKey: Key.petRoaming) } }
     @Published var petChatter: Bool = true { didSet { d.set(petChatter, forKey: Key.petChatter) } }
     @Published var petVoiceEnabled: Bool = true { didSet { d.set(petVoiceEnabled, forKey: Key.petVoice) } }
@@ -302,6 +304,7 @@ final class AppSettings: ObservableObject {
            let decoded = try? JSONDecoder().decode([CustomSelectionAction].self, from: actionData) {
             customSelectionActions = decoded
         }
+        capsuleStyle = d.string(forKey: Key.capsuleStyle).flatMap(CapsuleStyle.init(rawValue:)) ?? .alien
     }
 
     // MARK: - Derived
@@ -464,6 +467,19 @@ enum LLMStyle: String, Codable, CaseIterable, Identifiable, Sendable {
         case .faithful: return "Keep meaning and structure as close to the source as possible."
         case .fluent: return "Produce natural, idiomatic prose that reads as if originally written in the target language."
         case .academic: return "Use a precise academic/technical register and preserve terminology exactly."
+        }
+    }
+}
+
+enum CapsuleStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case alien
+    case pill
+
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .alien: return "外星人宠物"
+        case .pill: return "极简胶囊"
         }
     }
 }

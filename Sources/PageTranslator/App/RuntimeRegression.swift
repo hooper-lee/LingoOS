@@ -298,13 +298,13 @@ final class RuntimeTests {
     }
     @MainActor func testCapsuleWindowVisibilityAndExpansion() {
         let settings = AppSettings.shared, state = AppState.shared
-        let wasEnabled = settings.showCapsule, wasExpanded = state.capsuleExpanded
+        let wasEnabled = settings.showCapsule, wasExpanded = state.capsuleExpanded, wasStyle = settings.capsuleStyle
         let controller = CapsuleController.shared
         defer {
-            settings.showCapsule = wasEnabled; state.capsuleExpanded = wasExpanded
+            settings.showCapsule = wasEnabled; state.capsuleExpanded = wasExpanded; settings.capsuleStyle = wasStyle
             controller.hide()
         }
-        settings.showCapsule = true; state.capsuleExpanded = false
+        settings.showCapsule = true; settings.capsuleStyle = .alien; state.capsuleExpanded = false
         controller.install()
         guard let panel = NSApp.windows.first(where: { $0.title == "LingoOS 外星人宠物" }) else {
             XCTFail("Capsule window missing"); return
@@ -313,13 +313,15 @@ final class RuntimeTests {
         XCTAssertFalse(panel.isKeyWindow)
         XCTAssertFalse(panel.isMovableByWindowBackground)
         XCTAssertEqual(panel.frame.size, CapsuleController.compactSize)
+        settings.capsuleStyle = .pill; controller.syncSize()
+        XCTAssertEqual(panel.frame.size, CapsuleController.pillSize)
         state.capsuleExpanded = true; controller.syncSize()
         XCTAssertEqual(panel.frame.size, CapsuleController.expandedSize)
         controller.suspendedForCapture = true; controller.sync()
         XCTAssertFalse(panel.isVisible)
         controller.suspendedForCapture = false; controller.sync()
         XCTAssertTrue(panel.isVisible)
-        state.capsuleExpanded = false; controller.syncSize()
+        state.capsuleExpanded = false; settings.capsuleStyle = .alien; controller.syncSize()
         XCTAssertEqual(panel.frame.size.height, CapsuleController.compactSize.height)
     }
     @MainActor func testQuickActionStatusRejectsStaleResults() {

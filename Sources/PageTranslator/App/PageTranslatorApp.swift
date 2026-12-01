@@ -77,6 +77,8 @@ enum LingoOSMain {
                 size = OfficeHoverBubble.size(text: text, visible: CGSize(width: 1000, height: 800))
             } else if surface.hasPrefix("capsule") {
                 let expanded = surface.contains("expanded")
+                let pill = surface.contains("pill")
+                AppSettings.shared.capsuleStyle = pill ? .pill : .alien
                 if surface.contains("busy") {
                     _ = QuickActionStatus.shared.begin("正在翻译", detail: "正在理解当前内容…")
                 } else if surface.contains("ready") {
@@ -88,7 +90,7 @@ enum LingoOSMain {
                 }
                 AppState.shared.capsuleExpanded = expanded
                 view = AnyView(CapsuleView().environmentObject(AppState.shared).environmentObject(AppSettings.shared))
-                size = expanded ? CapsuleController.expandedSize : CapsuleController.compactSize
+                size = expanded ? CapsuleController.expandedSize : CapsuleController.currentCompactSize
             } else if surface == "menu" {
                 view = AnyView(MenuBarView().environmentObject(AppState.shared).environmentObject(AppSettings.shared))
                 size = NSSize(width: 332, height: 500)

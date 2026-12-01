@@ -41,17 +41,18 @@ struct FloatingPanelDragHandle: NSViewRepresentable {
     var onRightClick: (NSEvent) -> Void = { _ in }
     var onHover: (Bool) -> Void = { _ in }
     var onMove: (CGPoint) -> Void = { _ in }
+    var immediateClick: Bool = false
     func makeNSView(context: Context) -> FloatingPanelDragView {
         let view = FloatingPanelDragView()
         view.onDrag = onDrag; view.onClick = onClick; view.onDoubleClick = onDoubleClick
         view.onRightClick = onRightClick
-        view.onHover = onHover; view.onMove = onMove
+        view.onHover = onHover; view.onMove = onMove; view.immediateClick = immediateClick
         return view
     }
     func updateNSView(_ nsView: FloatingPanelDragView, context: Context) {
         nsView.onDrag = onDrag; nsView.onClick = onClick; nsView.onDoubleClick = onDoubleClick
         nsView.onRightClick = onRightClick
-        nsView.onHover = onHover; nsView.onMove = onMove
+        nsView.onHover = onHover; nsView.onMove = onMove; nsView.immediateClick = immediateClick
     }
 }
 final class FloatingPanelDragView: NSView {
@@ -62,6 +63,7 @@ final class FloatingPanelDragView: NSView {
     var onRightClick: (NSEvent) -> Void = { _ in }
     var onHover: (Bool) -> Void = { _ in }
     var onMove: (CGPoint) -> Void = { _ in }
+    var immediateClick = false
 
     private var tracking: NSTrackingArea?
     private var pendingClick: DispatchWorkItem?
@@ -97,6 +99,8 @@ final class FloatingPanelDragView: NSView {
         window.performDrag(with: event)
         if window.frame.origin != origin {
             onDrag()
+        } else if immediateClick {
+            onClick()
         } else if event.clickCount >= 2 {
             onDoubleClick()
         } else {

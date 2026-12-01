@@ -79,24 +79,32 @@ private struct GeneralTab: View {
                 Toggle("选中文字后显示轻量工具条", isOn: $settings.showSelectionToolbar)
                 Text("划选或键盘扩选后显示；点击翻译、解释或总结才开始处理。需要辅助功能权限，关闭后仍可用划词快捷键唤出。")
                     .font(.caption).foregroundStyle(.secondary)
-                Toggle("显示外星人桌面宠物", isOn: $settings.showCapsule)
+                Toggle("显示桌面悬浮入口", isOn: $settings.showCapsule)
+                Picker("悬浮样式", selection: $settings.capsuleStyle) {
+                    ForEach(CapsuleStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 240)
+                .disabled(!settings.showCapsule)
                 Toggle("允许宠物空闲时自动漫游", isOn: $settings.petRoaming)
-                    .disabled(!settings.showCapsule)
+                    .disabled(!settings.showCapsule || settings.capsuleStyle != .alien)
                 Toggle("允许宠物空闲时自言自语", isOn: $settings.petChatter)
-                    .disabled(!settings.showCapsule)
+                    .disabled(!settings.showCapsule || settings.capsuleStyle != .alien)
                 Toggle("语音朗读宠物回应", isOn: $settings.petVoiceEnabled)
-                    .disabled(!settings.showCapsule)
+                    .disabled(!settings.showCapsule || settings.capsuleStyle != .alien)
                 Picker("宠物人格", selection: $settings.petPersona) {
                     ForEach(PetPersona.allCases) { persona in
                         Text(persona.displayName).tag(persona)
                     }
                 }
-                .disabled(!settings.showCapsule || !settings.petChatter)
+                .disabled(!settings.showCapsule || settings.capsuleStyle != .alien || !settings.petChatter)
                 Stepper(value: $settings.petChatterDelayMinutes, in: 1...60, step: 1) {
                     Text("空闲 \(Int(settings.petChatterDelayMinutes)) 分钟后开始说话")
                 }
-                .disabled(!settings.showCapsule || !settings.petChatter)
-                Text("单击宠物会获得符合人格的回应；开启语音后，单击回应和空闲自言自语都会朗读。切换应用、拖动或开始翻译会重新计时。")
+                .disabled(!settings.showCapsule || settings.capsuleStyle != .alien || !settings.petChatter)
+                Text("可切换「外星人宠物」或类似网页小条的「极简胶囊」（也可在浮窗上右键直接切换）。")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("翻译完成后自动打开主窗口", isOn: $settings.showPanelAutomatically)
                 HStack {

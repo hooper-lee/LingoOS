@@ -21,10 +21,15 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
 
     private static let originKey = "pt.capsuleOrigin"
     static let compactSize = NSSize(width: 260, height: 120)
+    static let pillSize = NSSize(width: 196, height: 46)
     static let expandedSize = NSSize(width: 368, height: 330)
 
+    static var currentCompactSize: NSSize {
+        AppSettings.shared.capsuleStyle == .pill ? pillSize : compactSize
+    }
+
     private static var targetSize: NSSize {
-        AppState.shared.capsuleExpanded ? expandedSize : compactSize
+        AppState.shared.capsuleExpanded ? expandedSize : currentCompactSize
     }
 
     func install() {
@@ -180,6 +185,7 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
 
     func performDeskPose(duration: Duration = .seconds(5.8)) {
         guard !AppState.shared.capsuleExpanded, !AppState.shared.busy,
+              AppSettings.shared.capsuleStyle == .alien,
               panel?.isVisible == true else { return }
         deskPoseTask?.cancel()
         petWalking = false
@@ -200,6 +206,7 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
             while !Task.isCancelled {
                 guard let self else { return }
                 if !AppState.shared.capsuleExpanded, !AppState.shared.busy,
+                   AppSettings.shared.capsuleStyle == .alien,
                    self.panel?.isVisible == true, !self.petHovered, !self.petWalking {
                     self.performDeskPose()
                     do { try await Task.sleep(for: .seconds(Double.random(in: 42...72))) } catch { return }
@@ -223,7 +230,8 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
     }
 
     private func roamOneStep() async {
-        guard AppSettings.shared.petRoaming,
+        guard AppSettings.shared.capsuleStyle == .alien,
+              AppSettings.shared.petRoaming,
               !AppState.shared.capsuleExpanded,
               !petDeskPose,
               let panel, panel.isVisible,
@@ -268,18 +276,30 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
         let summary = NSMenuItem(title: "总结当前内容", action: #selector(petSummarize), keyEquivalent: "")
         summary.target = self; menu.addItem(summary)
         menu.addItem(.separator())
-        let roam = NSMenuItem(title: "自动漫游", action: #selector(togglePetRoaming), keyEquivalent: "")
-        roam.target = self; roam.state = AppSettings.shared.petRoaming ? .on : .off
-        menu.addItem(roam)
+        let isPill = AppSettings.shared.capsuleStyle == .pill
+        let switchStyle = NSMenuItem(
+            title: isPill ? "切换为外星人宠物" : "切换为极简胶囊",
+            action: #selector(toggleCapsuleStyle),
+            keyEquivalent: ""
+        )
+        switchStyle.target = self; menu.addItem(switchStyle)
+        if !isPill {
+            let roam = NSMenuItem(title: "自动漫游", action: #selector(togglePetRoaming), keyEquivalent: "")
+            roam.target = self; roam.state = AppSettings.shared.petRoaming ? .on : .off
+            menu.addItem(roam)
+        }
         let workspace = NSMenuItem(title: "打开工作台", action: #selector(openWorkspace), keyEquivalent: "")
         workspace.target = self; menu.addItem(workspace)
-        let hide = NSMenuItem(title: "隐藏宠物", action: #selector(hidePet), keyEquivalent: "")
+        let hide = NSMenuItem(title: isPill ? "隐藏胶囊" : "隐藏宠物", action: #selector(hidePet), keyEquivalent: "")
         hide.target = self; menu.addItem(hide)
         NSMenu.popUpContextMenu(menu, with: event, for: view)
     }
 
     @objc private func petTranslate() { LingoActions.contextualTranslation() }
     @objc private func petSummarize() { LingoActions.contextualSummary() }
+    @objc private func toggleCapsuleStyle() {
+        AppSettings.shared.capsuleStyle = AppSettings.shared.capsuleStyle == .pill ? .alien : .pill
+    }
     @objc private func togglePetRoaming() { AppSettings.shared.petRoaming.toggle() }
     @objc private func openWorkspace() { MainWindowController.shared.show(pane: .home) }
     @objc private func hidePet() { AppSettings.shared.showCapsule = false }
@@ -288,6 +308,19 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
         AppSettings.shared.$showCapsule
             .removeDuplicates()
             .sink { [weak self] _ in self?.sync() }
+            .store(in: &cancellables)
+        AppSettings.shared.$capsuleStyle
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] style in
+                DispatchQueue.main.async {
+                    if style == .pill {
+                        self?.petWalking = false
+                        self?.stopDeskPose()
+                    }
+                    self?.syncSize()
+                }
+            }
             .store(in: &cancellables)
     }
 
@@ -366,7 +399,8 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
 private final class LingoPetPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         if !AppState.shared.capsuleExpanded {
-            if event.type == .leftMouseDown, petBodyContains(event.locationInWindow) {
+            if AppSettings.shared.capsuleStyle == .alien,
+               event.type == .leftMouseDown, petBodyContains(event.locationInWindow) {
                 trackPetDrag(from: event)
                 return
             }

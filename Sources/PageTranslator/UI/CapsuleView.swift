@@ -5,6 +5,7 @@ import SwiftUI
 /// A small desktop pet at rest. Clicking the alien expands the complete quick-action capsule.
 struct CapsuleView: View {
     @EnvironmentObject private var state: AppState
+    @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var quick = QuickActionStatus.shared
     @ObservedObject private var target = TargetMonitor.shared
     @ObservedObject private var reader = OfficeReadingController.shared
@@ -18,6 +19,18 @@ struct CapsuleView: View {
         Group {
             if state.capsuleExpanded {
                 expandedCapsule
+            } else if settings.capsuleStyle == .pill {
+                CapsulePillCompact(
+                    appName: target.appName,
+                    kind: target.kind,
+                    contextTitle: target.contextTitle,
+                    busy: busy,
+                    phase: quick.phase
+                ) {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
+                        state.capsuleExpanded = true
+                    }
+                }
             } else {
                 AlienPetCompact(appName: target.appName, contextTitle: target.contextTitle,
                                 busy: busy, walking: capsule.petWalking, phase: quick.phase) {
@@ -27,19 +40,27 @@ struct CapsuleView: View {
                 }
             }
         }
-        .frame(width: state.capsuleExpanded ? CapsuleController.expandedSize.width : CapsuleController.compactSize.width,
-               height: state.capsuleExpanded ? CapsuleController.expandedSize.height : CapsuleController.compactSize.height)
+        .frame(width: state.capsuleExpanded ? CapsuleController.expandedSize.width : CapsuleController.currentCompactSize.width,
+               height: state.capsuleExpanded ? CapsuleController.expandedSize.height : CapsuleController.currentCompactSize.height)
         .tint(LingoTheme.accent)
         .animation(.spring(response: 0.30, dampingFraction: 0.84), value: state.capsuleExpanded)
+        .animation(.spring(response: 0.25, dampingFraction: 0.86), value: settings.capsuleStyle)
     }
 
     private var expandedCapsule: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                AlienPetArtwork()
-                    .frame(width: 26, height: 30)
-                    .overlay(FloatingPanelDragHandle(onDrag: { CapsuleController.shared.clampToVisibleScreen() }))
-                    .help("拖动面板")
+                Group {
+                    if settings.capsuleStyle == .pill {
+                        LingoMark(size: 24)
+                            .frame(width: 26, height: 30)
+                    } else {
+                        AlienPetArtwork()
+                            .frame(width: 26, height: 30)
+                    }
+                }
+                .overlay(FloatingPanelDragHandle(onDrag: { CapsuleController.shared.clampToVisibleScreen() }))
+                .help("拖动面板")
                 VStack(alignment: .leading, spacing: 1) {
                     Text(busy ? "Lingo 正在工作" : (target.appName.isEmpty ? "LingoOS" : target.appName))
                         .font(.system(size: 11, weight: .semibold)).lineLimit(1)
@@ -76,8 +97,8 @@ struct CapsuleView: View {
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .buttonStyle(MacIconButtonStyle(size: 24))
-                .help("收起为外星人宠物")
-                .accessibilityLabel("收起为外星人宠物")
+                .help(settings.capsuleStyle == .pill ? "收起为极简胶囊" : "收起为外星人宠物")
+                .accessibilityLabel(settings.capsuleStyle == .pill ? "收起为极简胶囊" : "收起为外星人宠物")
             }
             .padding(.horizontal, 10)
             .frame(height: 46)
@@ -216,6 +237,106 @@ struct CapsuleView: View {
         .buttonStyle(MacHoverButtonStyle(cornerRadius: 6))
         .disabled(busy).help(hint)
         .accessibilityLabel(title + "翻译")
+    }
+}
+
+private struct CapsulePillCompact: View {
+    @ObservedObject private var realtime = RealtimeVoiceController.shared
+    let appName: String
+    let kind: TargetMonitor.Kind
+    let contextTitle: String
+    let busy: Bool
+    let phase: QuickActionStatus.Phase
+    let onOpen: () -> Void
+
+    @State private var hovered = false
+
+    private var dotColor: Color {
+        if realtime.isActive { return .red }
+        if busy { return LingoTheme.accent }
+        switch phase {
+        case .ready: return .green
+        case .failed: return .orange
+        default: return LingoTheme.accent
+        }
+    }
+
+    private var subLabel: String {
+        if realtime.isActive { return "对话中" }
+        if busy { return "处理中" }
+        switch kind {
+        case .web: return "网页"
+        case .document: return "文档"
+        case .application: return "翻译"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 7) {
+            HStack(spacing: 6) {
+                if busy {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .frame(width: 10, height: 10)
+                } else {
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 7, height: 7)
+                }
+                Text("LingoOS")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(subLabel)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .overlay(
+                FloatingPanelDragHandle(
+                    onDrag: { CapsuleController.shared.clampToVisibleScreen() },
+                    onClick: onOpen,
+                    immediateClick: true
+                )
+            )
+            .help((contextTitle.isEmpty ? appName : contextTitle) + " · 点击展开快捷栏，按住拖动")
+
+            Button {
+                PetVoiceSpeaker.shared.stop()
+                realtime.toggle()
+            } label: {
+                Image(systemName: realtime.isActive ? "stop.fill" : "mic.fill")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(realtime.isActive ? Color.white : LingoTheme.accent)
+                    .frame(width: 24, height: 24)
+                    .background(realtime.isActive ? Color.red : Color.primary.opacity(0.06), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help(realtime.actionTitle)
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 7)
+        .frame(width: CapsuleController.pillSize.width - 8, height: CapsuleController.pillSize.height - 8)
+        .background(
+            ZStack {
+                Capsule(style: .continuous).fill(.ultraThickMaterial)
+                Capsule(style: .continuous).fill(Color(nsColor: .windowBackgroundColor).opacity(0.84))
+            }
+        )
+        .clipShape(Capsule(style: .continuous))
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(hovered ? 0.85 : 0.65), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(hovered ? 0.20 : 0.14), radius: 5, y: 2)
+        .opacity(hovered || busy || realtime.isActive ? 1.0 : 0.90)
+        .padding(4)
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.14)) { hovered = inside }
+        }
     }
 }
 
