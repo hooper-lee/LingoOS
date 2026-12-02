@@ -1,6 +1,6 @@
 # 🌐 LingoOS — Your Mac, in Your Language
 
-> Native macOS AI translation & cross-app reading assistant — no Electron or other third-party runtime, covering in-page browser translation, document reading & writeback, selection toolbar, inline input translation, screenshot OCR, drag-and-drop file translation, and live bilingual captions
+> Native macOS AI translation & cross-app productivity workspace — zero Electron or third-party runtime, covering in-page browser translation, an interactive Screenshot Studio, floating Clipboard History, customizable global hotkeys, document reading & writeback, selection toolbar, inline input translation, drag-and-drop file translation, and live bilingual captions
 
 ![macOS](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple)
 ![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)
@@ -14,36 +14,39 @@
 
 ## ✨ Key Features
 
-- **Screen-Edge Docked Pill & Desktop Pet**: Switch between two floating styles on your desktop — an organic **edge-docked vertical pill** with magnetic left/right screen-edge snapping (one-click contextual translate & `+` quick-panel toggle), or an interactive **alien desktop pet**. **Drag any supported document or image directly onto the floating capsule to translate it immediately.**
-- **Extension-Free In-Page Browser Translation**: Drives Safari, Chrome, Edge, and Arc directly via Apple Events without installing a browser extension. Switch seamlessly between *Original*, *Hover*, *Bilingual*, *Blur Learning*, and *Full-Page Translation*, with side-panel page summaries, per-site auto rules, `MutationObserver` dynamic updates, and full preservation of event listeners and form values.
-- **High-Frequency Power Triggers**:
-  - **Triple-Space Inline Translate**: Press Space 3 times in any external input box to replace text in-place with the target language (undoable via `⌘Z` in the host app);
+- **Screen-Edge Docked Pill & Desktop Pet**: Switch between two floating forms on your desktop — an organic **edge-docked vertical pill** with magnetic left/right screen-edge snapping, or an interactive **alien desktop pet**. Clicking or right-clicking outside the expanded quick panel (or pressing `Esc`) automatically collapses it, **dragging any supported document or image onto the capsule translates it immediately**, and reopening the main window restores the exact pane and settings sub-tab you were working on.
+- **Interactive Screenshot Studio**: Freezes displays via `ScreenCaptureKit` with a live `W × H` badge, **8-handle resizing**, and drag-to-move selection. Its floating toolbar includes **rectangle, ellipse, line, arrow, freehand pen, inline text, highlighter**, **mosaic & Gaussian blur**, **auto-incrementing step badges**, **Pin to Screen** (scroll zoom, opacity menu, right-click OCR/translate/AI), **Screenshot Translate** (with target-language switcher), **OCR Text Extraction**, **QR/Barcode Scanner**, **Send to AI Assistant**, **undo/redo (`⌘Z` / `⇧⌘Z`)**, **save PNG (`⌘S`)**, and **copy (`Enter` / `⌘C`)**.
+- **Floating Clipboard History Manager**: Summon anytime with `⇧⌘V` (or from the menu bar / capsule). Features numbered category pills (`1 All`, `2 Clipboard`, `+` custom groups), instant keyword search, text/link/image filtering, source app icons and image thumbnails, click/`Return` direct pasteback, `⌘C` copy, `⌘T` translate, `⌘1-9` category switch, item pinning, right-click OCR/AI actions, and local persistence (up to 150 unpinned entries).
+- **Extension-Free In-Page Browser Translation**: Drives Safari, Chrome, Edge, and Arc directly via Apple Events without installing a browser extension. Switch seamlessly between *Original*, *Hover*, *Bilingual*, *Blur Learning*, and *Full-Page Translation*, with side-panel page summaries, per-site auto rules, `MutationObserver` dynamic updates, and full preservation of event listeners and form values. Clear first-time setup guidance distinguishes Chrome's *Allow JavaScript from Apple Events* switch from macOS Automation permissions.
+- **High-Frequency Power Triggers & Customizable Hotkeys**:
+  - **Triple-Space Inline Translate**: Press Space 3 times in any external input box to replace text in-place (`⌘Z` undoable in the host app);
   - **Double `⌘C` Lookup**: Double-tap `⌘C` anywhere to pop open a translation card (or rich dictionary view for single words);
-  - **Drag-to-Pin Overlays**: Drag any floating toolbar or result card to automatically pin it on screen;
-  - **Writing Mode & Back-Translation Check**: `⌥Enter` input translation with selectable tones and automatic back-translation verification.
-- **Deep Reading & Productivity Tools**:
-  - **Automatic Dictionary Mode**: Displays US/UK phonetics, parts of speech, collocations, bilingual examples, and synonyms for single-word lookups;
-  - **Multi-Engine Parallel Comparison**: Compare Apple Translate, DeepL, and LLM outputs side by side;
-  - **Custom Selection Prompts**: Define custom AI actions directly on the selection toolbar.
-- **WPS / Office Reading & Verified Writeback**: Captures the currently visible page via ScreenCaptureKit + Vision OCR for hover bubbles, read-only page overlays, and page summaries. Selecting text transitions the same panel into verified editing with post-write confirmation (spreadsheets and presentations stay safely read-only). Also exports structure-preserving DOCX/XLSX/PPTX copies and bilingual PDFs.
-- **Screenshot OCR (Smart Unwrap & Extract-Only)**: Select any screen region (`⇧⌥⌘O`) for offline Vision OCR with smart paragraph unwrapping; press `Tab` to toggle between translation and plain text extraction.
-- **Live Bilingual Captions (Preview)**: Supports both microphone and system audio capture, sentence-stabilized translation, a floating caption bar, and session summaries.
-- **Privacy First**: Dedicated **Local-Only Mode** restricts translation strictly to on-device Apple Translation; local `localhost` LLMs are supported without an API key; translation cache stores only hashed keys and outputs without plaintext sources.
+  - **Every Global Shortcut Customizable**: Customize all **8 global shortcuts** under **Settings → Shortcuts**, with live conflict checks, pause-during-recording, and dynamic sync across menus and onboarding.
+- **LLM-Only Architecture**:
+  - **Strict LLM Translation**: All translation, summarization, dictionary lookups, and AI chat run exclusively through your configured OpenAI-compatible LLM (cloud APIs or local `localhost` servers such as Ollama / LM Studio) — with **no local/Apple offline fallback**.
+  - **Automatic Dictionary Mode & Custom Selection Prompts**: Rich US/UK phonetics, collocations, and bilingual examples for words, plus custom selection toolbar prompts.
+- **WPS / Office Reading & Verified Writeback**: Captures the currently visible page via ScreenCaptureKit + Vision OCR for hover bubbles, read-only page overlays, and summaries; verified edit writeback for text documents plus layout-preserving DOCX/XLSX/PPTX and bilingual PDF exports.
+- **Live Bilingual Captions (Preview)**: Supports microphone and system audio capture, sentence-stabilized translation, floating caption bar, and session summaries.
 
 ---
 
-## ⌨️ Workflows & Shortcuts
+## ⌨️ Workflows & Default Shortcuts
 
-| Workflow | Trigger / Entry | Behavior |
+> Every global shortcut below can be reassigned in **Settings → Shortcuts**; the menu bar and onboarding guide update dynamically.
+
+| Workflow | Default Shortcut / Trigger | Behavior |
 |---|---|---|
-| **Selection Reading & AI** | Auto selection toolbar / `⌥T` (compat) | Shows Translate, Explain, Summarize, Dictionary, or custom AI prompts near the selection |
-| **Double-Copy Lookup** | Press `⌘C` twice anywhere | Pops up a translation card (switches to dictionary view for single words) |
-| **Inline Input Translation** | Triple-Space / `⌥Enter` | Replaces text in-place (`⌘Z` undoable) with tone options & back-translation |
+| **Selection Reading & AI** | Auto selection toolbar / `⌥T` | Shows Translate, Explain, Summarize, Dictionary, or custom AI prompts |
+| **Interactive Screenshot Studio** | `⌥S` / Capsule *Screenshot* | Frozen selection, annotations, mosaic/blur, Pin, translate, OCR & QR scan |
+| **Screenshot Extract Text** | `⌥⇧S` | Recognizes region text via OCR and copies it directly to the clipboard |
+| **Clipboard History** | `⇧⌘V` / Capsule *Clipboard* | Search, categorize, paste back, translate, OCR, or send clipboard items to AI |
+| **Inline Input Translation** | Triple-Space / `⌥↩` | Replaces text in-place (`⌘Z` undoable) with tone options & back-translation |
 | **In-Page Web Translation** | Floating capsule / `⌥⌘B` | Switches across 5 display modes directly inside Chrome / Safari / Edge / Arc |
-| **Screenshot OCR / Extract** | `⇧⌥⌘O` (`Tab` toggles mode, `Esc` cancels) | Local Vision OCR with inline overlay or plain text auto-copy |
-| **Drag-and-Drop Files** | Drop file onto pill or desktop pet | Translates DOCX, XLSX, PPTX, PDF, TXT/MD/RTF, or OCRs dropped images |
-| **WPS / Office Reading** | Floating capsule ("Translate Document") | Reads visible page via ScreenCaptureKit + Vision; hover, summarize, or write back |
-| **Main Workspace** | Menu bar / `⌘0` / expand panel | Engine settings, site rules, history, live captions, and self-diagnostics |
+| **Window OCR Translation** | `⇧⌥⌘O` | Captures and translates the frontmost window via OCR |
+| **Page Summary** | `⌥⌘S` | Distils the current page or document into a structured side card |
+| **Double-Copy Lookup** | Press `⌘C` twice anywhere | Pops up a translation card (switches to dictionary view for single words) |
+| **Drag-and-Drop Files** | Drop file onto pill or pet | Translates DOCX, XLSX, PPTX, PDF, TXT/MD/RTF, or OCRs dropped images |
+| **Main Workspace** | Menu bar / `⌘0` | Restores your last active pane & settings tab |
 
 ---
 
@@ -70,18 +73,32 @@
 
 ---
 
+## 📝 Changelog
+
+### `v2.0.3`
+- **Floating Clipboard History (`⇧⌘V`)**: Numbered category pills & custom groups, keyword search, text/link/image filtering, app icons & image thumbnails, direct pasteback, right-click translate/OCR/AI actions, item pinning, and 150-item local persistence.
+- **Customizable Hotkeys for All Features**: All 8 global shortcuts can now be recorded and changed under Settings → Shortcuts, synced automatically to the menu bar and onboarding guide.
+- **LLM-Only Routing**: Removed Apple offline fallback and Local-Only mode; all translations run strictly through the configured LLM.
+- **Capsule Auto-Dismiss**: Clicking or right-clicking outside the expanded capsule (or pressing `Esc`) automatically collapses it.
+
+### `v2.0.2`
+- **Interactive Screenshot Studio**: Frozen screen backdrop, `W × H` badge, 8-handle resize, annotations, mosaic/blur, auto-numbered badges, Pin to Screen, target-language switcher, QR scanner, AI assistant handoff, undo/redo, and PNG export.
+- **First-Run Web Translation & Window Fixes**: Clear Chrome/Safari JS-switch guidance, automatic capsule collapse after screenshot OCR, and preserved workspace/settings pane on reopen.
+
+---
+
 ## 🚀 Getting Started
 
 ### Requirements
 
 - **OS**: macOS 15.0 (Sequoia) or later (Apple Silicon & Intel supported)
-- **Toolchain**: Xcode or Apple Command Line Tools (Swift 6.0+ toolchain, project uses Swift 5 language mode; Xcode 16+ / SwiftPM, required only when building from source)
+- **Toolchain**: Xcode or Apple Command Line Tools (Swift 6.0+ toolchain, Swift 5 language mode; Xcode 16+ / SwiftPM, required only when building from source)
 
 ### Download Release (Recommended)
 
-1. Download the latest universal package `LingoOS-2.0.1-macOS-universal-*.zip` from [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) (supports both Apple Silicon and Intel Macs).
+1. Download the latest universal package `LingoOS-2.0.3-macOS-universal-*.zip` from [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) (supports both Apple Silicon and Intel Macs).
 2. Unzip and drag `LingoOS.app` into your `/Applications` folder.
-3. Since community builds are ad-hoc signed without Apple notarization, on first launch **Control-click → Open** `LingoOS.app`, or run `xattr -cr /Applications/LingoOS.app` in Terminal before opening normally. First launch automatically opens a **4-step interactive onboarding guide** covering core capabilities, one-click system permission checks, translation engine and target-language setup, and a quick reference for frequent shortcuts; you can reopen it anytime from Home, the menu bar, or the app menu.
+3. Since community builds are ad-hoc signed without Apple notarization, on first launch **Control-click → Open** `LingoOS.app`, or run `xattr -cr /Applications/LingoOS.app` in Terminal before opening normally. First launch automatically opens a **4-step interactive onboarding guide** covering core capabilities, one-click system permission checks, LLM setup, and shortcuts.
 
 ### Build & Install Locally
 
@@ -107,7 +124,7 @@ swift build                   # Debug build
 .build/debug/LingoOS --regression
 ```
 
-> Note: `--regression` runs without XCTest (works with Command Line Tools alone) using offline fixtures and WebKit to verify language detection, cache isolation, privacy guards, Office copy rewriting, DOM restoration, edge-docked capsule hit-testing/snapping, and file drop support.
+> Note: `--regression` runs without XCTest (works with Command Line Tools alone) using offline fixtures and WebKit to verify language detection, cache isolation, LLM-only routing, clipboard history & hotkey persistence, Screenshot Studio rendering & QR scanning, Office rewriting, and DOM restoration.
 
 ---
 
@@ -117,18 +134,17 @@ LingoOS requests permissions on demand only when you use the corresponding featu
 
 | Permission | Purpose | Where to Enable |
 |---|---|---|
-| **Accessibility** | Read selected text in external apps, triple-space monitor, verified writeback | System Settings → Privacy & Security → Accessibility |
-| **Screen & System Audio Recording** | Screenshot OCR, WPS/Office visible-page reading, system audio captions | System Settings → Privacy & Security → Screen & System Audio Recording |
+| **Accessibility** | Read selected text in external apps, triple-space monitor, clipboard pasteback, verified writeback | System Settings → Privacy & Security → Accessibility |
+| **Screen & System Audio Recording** | Screenshot Studio, WPS/Office visible-page reading, system audio captions | System Settings → Privacy & Security → Screen & System Audio Recording |
 | **Automation** | Control Chrome / Safari / Edge / Arc DOM via Apple Events | Approve prompt on first run (enable *Allow JavaScript from Apple Events* in browser) |
 | **Microphone & Speech Recognition** | Microphone live bilingual captions | System Settings → Privacy & Security → Microphone / Speech Recognition |
 
 ---
 
-## 🛡️ Translation Engines & Privacy
+## 🛡️ Translation Engine & Privacy
 
-- **Supported Engines**: Apple Translation (offline language packs), DeepL API (Free / Pro), and any OpenAI-compatible endpoint (including local `localhost` servers such as Ollama / LM Studio without requiring an API key).
-- **Local-Only Mode**: Restricts all translation strictly to on-device Apple Translation and blocks all cloud fallbacks and LLM calls.
-- **Translation Cache**: Stored at `~/Library/Application Support/LingoOS/lingo-cache-v2.json`, partitioned by language pair, provider, model, style, and glossary hash without storing plaintext source segments. Clearable anytime in Settings.
+- **LLM-Only Backend**: Works with any OpenAI-compatible API (OpenAI / DeepSeek / Qwen / Kimi or local `localhost` Ollama / LM Studio without requiring an API key), with built-in capability probing for text, vision, structured output, and thinking-disable flags.
+- **Cache & Clipboard Storage**: Translation cache is stored at `~/Library/Application Support/LingoOS/lingo-cache-v2.json`; clipboard history is stored locally at `~/Library/Application Support/LingoOS/ClipboardHistory/` while automatically skipping transient and concealed/password-manager pasteboard types.
 
 ---
 
@@ -139,11 +155,11 @@ LingoOS/
 ├── Package.swift                 # SwiftPM manifest (macOS 15+, Swift 5 language mode)
 ├── Resources/                    # Info.plist, entitlements, app icon & desktop pet artwork
 ├── Sources/PageTranslator/
-│   ├── App/                      # Lifecycle, settings, history, custom actions, regression tests
+│   ├── App/                      # Lifecycle, settings, clipboard store, history, custom actions & regression tests
 │   ├── Capture/                  # AX, Apple Events, ScreenCaptureKit, Vision OCR, Office & PDF exporters
-│   ├── Hotkey/                   # Carbon global hotkeys
-│   ├── Translate/                # Apple / DeepL / OpenAI routing, chunking, dictionary lookup & cache
-│   ├── UI/                       # Main workspace, edge-docked pill/pet, web/Office bars & live captions
+│   ├── Hotkey/                   # Carbon global hotkey center & customizable HotkeySpec
+│   ├── Translate/                # LLM-only routing, chunking, dictionary lookup & cache
+│   ├── UI/                       # Workspace, edge-docked pill/pet, Screenshot Studio, Clipboard Manager & captions
 │   └── Util/                     # Browser JS switch helper & relaunch utility
 ├── docs/                         # UI preview screenshots and interaction design notes
 └── scripts/                      # Build, local cert signing, install, and universal packaging scripts
