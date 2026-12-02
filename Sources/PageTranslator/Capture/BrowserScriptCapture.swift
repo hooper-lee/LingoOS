@@ -87,12 +87,26 @@ struct BrowserScriptCapture: Sendable {
         return raw
     }
 
-    private static func classify(message: String, code: Int32, profile: BrowserProfile) -> Error {
+    static func classify(message: String, code: Int32, profile: BrowserProfile) -> Error {
         let lower = message.lowercased()
-        // -1743: not authorized for Apple Events;  1751: "Execute JavaScript" not allowed
-        if code == -1743 || code == 1751 || code == -1751
-            || lower.contains("not allowed") || lower.contains("allow javascript")
-            || lower.contains("javascript from apple events") || lower.contains("不允许") {
+        // 1751 / Chrome error 12: browser's "Allow JavaScript from Apple Events" toggle is OFF.
+        let isJSTurnedOff = code == 1751 || code == -1751
+            || lower.contains("allow javascript")
+            || lower.contains("javascript from apple events")
+            || lower.contains("executing javascript through applescript")
+            || (lower.contains("javascript") && (lower.contains("turned off") || lower.contains("not allowed") || lower.contains("不允许") || lower.contains("关闭")))
+        if isJSTurnedOff {
+            return CaptureError.javascriptFromAppleEventsDisabled(profile.displayName)
+        }
+        // -1743: macOS Privacy -> Automation permission not granted for this browser.
+        if code == -1743 || lower.contains("not authorized to send apple events") || lower.contains("发送 apple 事件") {
+            return CaptureError.permissionMissing("""
+            尚未授予 LingoOS 控制「\(profile.displayName)」的自动化权限。
+
+            请打开「系统设置 → 隐私与安全性 → 自动化」，勾选 LingoOS 下的「\(profile.displayName)」，再点一次「翻译网页」。
+            """)
+        }
+        if lower.contains("not allowed") || lower.contains("不允许") {
             return CaptureError.javascriptFromAppleEventsDisabled(profile.displayName)
         }
         if code == -600 || lower.contains("isn't running") || lower.contains("不是正在运行") {

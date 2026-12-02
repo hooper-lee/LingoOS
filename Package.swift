@@ -16,6 +16,8 @@ let package = Package(
                 .linkedFramework("Translation"),
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("CoreGraphics"),
+                .linkedFramework("CoreImage"),
+                .linkedFramework("ScreenCaptureKit"),
                 .linkedFramework("AVFoundation"),
             ]
         )

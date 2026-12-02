@@ -1,8 +1,11 @@
 import AppKit
+import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// OCR mode with region selection: ⌥S dims the screen, the user drags a rectangle, we OCR just
-/// that region and overlay the translation on top of it (games, images, canvas, remote desktop).
+/// Interactive Screenshot Studio: freezes all displays, lets the user drag/resize a selection
+/// with live dimensions, annotate (shapes, arrows, pen, text, highlighter, mosaic, blur, numbers),
+/// pin to desktop, translate, extract OCR text, scan QR codes, ask AI, save PNG, or copy.
 @MainActor
 final class RegionOCRController: NSObject, NSWindowDelegate {
 
@@ -14,178 +17,555 @@ final class RegionOCRController: NSObject, NSWindowDelegate {
     }
 
     private var captureWindow: NSWindow?
+    private var canvasView: ScreenshotCanvasView?
+    private var studioCancellables = Set<AnyCancellable>()
+    private var launchTask: Task<Void, Never>?
     private var statusToken: UUID?
     private var ocrTask: Task<Void, Never>?
     private var retranslateTask: Task<Void, Never>?
     private var resultPanel: NSPanel?
     private var activeResultModel: RegionResultModel?
-    private var dragStart: NSPoint?
-    private var dragCurrent: NSPoint?
-    private var selectionView: SelectionOverlayView?
     private var currentMode: Mode = .translate
+    private var monitor: Any?
+    private var userMovedToolbar = false
+
+    let studioState = ScreenshotStudioState()
 
     func start(mode: Mode = .translate) {
-        guard captureWindow == nil else { return }
+        guard captureWindow == nil, launchTask == nil else { return }
         ocrTask?.cancel()
         retranslateTask?.cancel()
         currentMode = mode
         let title = mode == .extractOnly ? "截图提字" : "截图翻译"
-        let id = QuickActionStatus.shared.begin(title, detail: "拖拽框选区域 · Tab 切换模式 · Esc 取消")
+        let id = QuickActionStatus.shared.begin(title, detail: "拖拽框选区域 · 支持标注、贴图、翻译与二维码识别 · Esc 取消")
         statusToken = id
         guard Permissions.screenRecordingGranted else {
             QuickActionStatus.shared.fail(id, message: "需要屏幕录制权限，请授权后重新截图。")
-            Permissions.requestScreenRecording(); return
+            Permissions.requestScreenRecording()
+            return
         }
+
         CapsuleController.shared.suspendedForCapture = true
         CapsuleController.shared.sync()
         resultPanel?.orderOut(nil)
 
+        launchTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 55_000_000)
+            let backdrops = await ScreenBackdrop.captureAllScreens()
+            guard let self else { return }
+            self.launchTask = nil
+            guard self.statusToken == id, !Task.isCancelled else {
+                CapsuleController.shared.suspendedForCapture = false
+                CapsuleController.shared.sync()
+                return
+            }
+            guard !backdrops.isEmpty else {
+                CapsuleController.shared.suspendedForCapture = false
+                CapsuleController.shared.sync()
+                QuickActionStatus.shared.fail(id, message: "屏幕截图失败，请检查「屏幕录制」权限后重试。")
+                return
+            }
+            self.presentStudio(backdrops: backdrops, token: id)
+        }
+    }
+
+    private func presentStudio(backdrops: [ScreenBackdrop], token: UUID) {
+        studioState.resetForNewSession()
+        userMovedToolbar = false
+
         let screenBounds = NSScreen.screens.map(\.frame).reduce(CGRect.null) { $0.union($1) }
-        let window = NSWindow(contentRect: screenBounds,
-                              styleMask: [.borderless],
-                              backing: .buffered, defer: false)
+        let window = ScreenshotOverlayWindow(
+            contentRect: screenBounds,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
         window.level = .screenSaver
         window.isOpaque = false
-        window.backgroundColor = .black.withAlphaComponent(0.25)
+        window.backgroundColor = .clear
         window.ignoresMouseEvents = false
         window.acceptsMouseMovedEvents = true
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.hasShadow = false
+        window.isReleasedWhenClosed = false
 
-        let overlay = SelectionOverlayView()
-        overlay.hint = Self.overlayHint(for: mode)
-        window.contentView = overlay
-        selectionView = overlay
+        let canvas = ScreenshotCanvasView(
+            frame: CGRect(origin: .zero, size: screenBounds.size),
+            backdrops: backdrops,
+            overlayOrigin: screenBounds.origin,
+            studioState: studioState
+        )
+        let toolbarView = makeToolbarHostingView()
+        canvas.attachToolbar(toolbarView)
+        canvas.onSelectionChanged = { [weak self] localRect, isDragging in
+            self?.handleSelectionChanged(localRect, isDragging: isDragging)
+        }
+        canvas.onQuickConfirm = { [weak self] in
+            self?.confirmAndCopy()
+        }
+
+        window.contentView = canvas
+        self.canvasView = canvas
+        self.captureWindow = window
         window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(canvas)
         NSApp.activate(ignoringOtherApps: true)
-        captureWindow = window
 
-        // Event monitor for the drag.
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .keyDown]) { [weak self] event in
+        observeStudioChanges()
+
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             guard let self else { return event }
-            return self.handle(event: event)
+            return self.handleKeyEvent(event)
         }
     }
 
-    private static func overlayHint(for mode: Mode) -> String {
-        switch mode {
-        case .translate:
-            return "拖拽框选要翻译的区域　·　Tab 切换为仅提字　·　Esc 取消"
-        case .extractOnly:
-            return "拖拽框选要提取文字的区域（纯 OCR 自动复制）　·　Tab 切换为截图翻译　·　Esc 取消"
-        }
-    }
-
-    private var monitor: Any?
-
-    private func handle(event: NSEvent) -> NSEvent? {
-        switch event.type {
-        case .keyDown:
-            if event.keyCode == 53 { cancel() }   // Esc
-            else if event.keyCode == 48 {         // Tab
-                currentMode = currentMode == .translate ? .extractOnly : .translate
-                selectionView?.hint = Self.overlayHint(for: currentMode)
-                selectionView?.needsDisplay = true
+    private func makeToolbarHostingView() -> NSHostingView<ScreenshotToolbarView> {
+        let actions = ScreenshotToolbarActions(
+            onDragBy: { [weak self] delta in
+                self?.userMovedToolbar = true
+                self?.canvasView?.moveToolbar(by: delta)
+            },
+            onPin: { [weak self] in self?.pinSelectionToScreen() },
+            onTranslate: { [weak self] lang in self?.translateSelection(targetLanguage: lang) },
+            onExtractText: { [weak self] in self?.extractTextFromSelection() },
+            onScanQR: { [weak self] in self?.scanQRFromSelection() },
+            onAskAI: { [weak self] in self?.askAISelection() },
+            onUndo: { [weak self] in
+                self?.studioState.undo()
+                self?.canvasView?.invalidateRenderCacheAndRedraw()
+            },
+            onSave: { [weak self] in self?.saveSelectionAsPNG() },
+            onCancel: { [weak self] in self?.cancel() },
+            onConfirm: { [weak self] in self?.confirmAndCopy() },
+            onToolChanged: { [weak self] in
+                self?.canvasView?.commitActiveTextEditorIfNeeded()
+                self?.canvasView?.needsDisplay = true
             }
-            return nil
-        case .leftMouseDown:
-            dragStart = NSEvent.mouseLocation
-            dragCurrent = dragStart
-            return nil
-        case .leftMouseDragged:
-            dragCurrent = NSEvent.mouseLocation
-            selectionView?.rect = currentRect().offsetBy(dx: -(captureWindow?.frame.minX ?? 0), dy: -(captureWindow?.frame.minY ?? 0))
-            return nil
-        case .leftMouseUp:
-            let rect = currentRect()
-            if rect.width > 24, rect.height > 24, let id = statusToken {
-                let mode = currentMode
-                cancel(restoreCapsule: false)
-                ocrTask = Task { await self.runOCR(rect: rect, token: id, mode: mode) }
-            } else { cancel() }
-            return nil
-        default:
+        )
+        return NSHostingView(rootView: ScreenshotToolbarView(state: studioState, actions: actions))
+    }
+
+    private func observeStudioChanges() {
+        studioCancellables.removeAll()
+        studioState.$activeTool
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.relayoutToolbarHeightPreservingTop()
+            }
+            .store(in: &studioCancellables)
+        studioState.$toastMessage
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.relayoutToolbarHeightPreservingTop()
+            }
+            .store(in: &studioCancellables)
+    }
+
+    private func handleKeyEvent(_ event: NSEvent) -> NSEvent? {
+        if canvasView?.hasActiveTextEditor == true {
             return event
         }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.keyCode == 53 { // Esc
+            cancel()
+            return nil
+        }
+        if event.keyCode == 36 || event.keyCode == 76 { // Return / Keypad Enter
+            if hasValidSelection {
+                confirmAndCopy()
+                return nil
+            }
+        }
+        if flags == .command {
+            let ch = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            if ch == "z" {
+                studioState.undo()
+                canvasView?.invalidateRenderCacheAndRedraw()
+                return nil
+            }
+            if ch == "c", hasValidSelection {
+                confirmAndCopy()
+                return nil
+            }
+            if ch == "s", hasValidSelection {
+                saveSelectionAsPNG()
+                return nil
+            }
+        }
+        if flags == [.command, .shift], (event.charactersIgnoringModifiers?.lowercased() ?? "") == "z" {
+            studioState.redo()
+            canvasView?.invalidateRenderCacheAndRedraw()
+            return nil
+        }
+        return event
     }
 
-    private func currentRect() -> CGRect {
-        guard let a = dragStart, let b = dragCurrent else { return .zero }
-        // Mouse coords are bottom-left origin, same as CGWindowList/screencapture -R.
-        return CGRect(x: min(a.x, b.x), y: min(a.y, b.y),
-                      width: abs(a.x - b.x), height: abs(a.y - b.y))
+    private var hasValidSelection: Bool {
+        guard let rect = canvasView?.selectionRect else { return false }
+        return rect.width >= 16 && rect.height >= 16
+    }
+
+    private func globalSelectionRect() -> CGRect {
+        guard let canvas = canvasView else { return .zero }
+        return canvas.selectionRect.offsetBy(dx: canvas.overlayOrigin.x, dy: canvas.overlayOrigin.y)
+    }
+
+    private func handleSelectionChanged(_ localRect: CGRect, isDragging: Bool) {
+        guard let canvas = canvasView else { return }
+        if isDragging || localRect.width < 16 || localRect.height < 16 {
+            canvas.hideToolbar()
+            return
+        }
+        canvas.positionToolbar(
+            in: visibleScreenLocalFrame(for: canvas),
+            preservingTop: false,
+            userMoved: userMovedToolbar
+        )
+    }
+
+    private func visibleScreenLocalFrame(for canvas: ScreenshotCanvasView) -> CGRect {
+        let globalRect = globalSelectionRect()
+        let center = NSPoint(x: globalRect.midX, y: globalRect.midY)
+        let visibleGlobal = NSScreen.screens.first(where: { NSMouseInRect(center, $0.frame, false) })?.visibleFrame
+            ?? NSScreen.screens.first(where: { $0.frame.intersects(globalRect) })?.visibleFrame
+            ?? NSScreen.main?.visibleFrame
+            ?? NSRect(origin: canvas.overlayOrigin, size: canvas.bounds.size)
+        return visibleGlobal.offsetBy(dx: -canvas.overlayOrigin.x, dy: -canvas.overlayOrigin.y)
+    }
+
+    private func relayoutToolbarHeightPreservingTop() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let canvas = self.canvasView, self.hasValidSelection else { return }
+            canvas.positionToolbar(
+                in: self.visibleScreenLocalFrame(for: canvas),
+                preservingTop: true,
+                userMoved: self.userMovedToolbar
+            )
+        }
+    }
+
+    // MARK: - Render & Dismiss Helpers
+
+    private func renderSelectionImage(includeAnnotations: Bool) -> CGImage? {
+        guard let canvas = canvasView,
+              canvas.selectionRect.width >= 2,
+              canvas.selectionRect.height >= 2 else { return nil }
+        canvas.commitActiveTextEditorIfNeeded()
+        if includeAnnotations {
+            return ScreenshotRenderer.renderFinalImage(
+                backdrops: canvas.backdrops,
+                overlayOrigin: canvas.overlayOrigin,
+                selectionRect: canvas.selectionRect,
+                annotations: studioState.annotations,
+                scale: canvas.backdropScale
+            )
+        }
+        return ScreenshotRenderer.compositeBaseImage(
+            backdrops: canvas.backdrops,
+            overlayOrigin: canvas.overlayOrigin,
+            selectionRect: canvas.selectionRect,
+            scale: canvas.backdropScale
+        )
+    }
+
+    private func dismissStudio(restoreCapsule: Bool, collapseExpandedCapsule: Bool) {
+        launchTask?.cancel()
+        launchTask = nil
+        studioCancellables.removeAll()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        canvasView?.commitActiveTextEditorIfNeeded()
+        canvasView = nil
+        captureWindow?.orderOut(nil)
+        captureWindow = nil
+
+        if restoreCapsule {
+            if collapseExpandedCapsule && AppState.shared.capsuleExpanded {
+                AppState.shared.capsuleExpanded = false
+                CapsuleController.shared.syncSize()
+            }
+            CapsuleController.shared.suspendedForCapture = false
+            CapsuleController.shared.sync()
+        }
     }
 
     func cancel(restoreCapsule: Bool = true) {
         if restoreCapsule {
             QuickActionStatus.shared.cancel(statusToken)
-            CapsuleController.shared.suspendedForCapture = false
-            CapsuleController.shared.sync()
         }
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        captureWindow?.orderOut(nil)
-        captureWindow = nil
-        dragStart = nil
-        dragCurrent = nil
+        dismissStudio(restoreCapsule: restoreCapsule, collapseExpandedCapsule: false)
     }
 
-    private func runOCR(rect: CGRect, token: UUID, mode: Mode) async {
-        let settings = AppSettings.shared
-        do {
-            let quartzRect = CGRect(x: rect.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - rect.maxY, width: rect.width, height: rect.height)
-            try await Task.sleep(nanoseconds: 180_000_000)
-            let rawLines = try await OCRCapture.captureLines(region: quartzRect)
-            guard statusToken == token, !Task.isCancelled else { return }
-            CapsuleController.shared.suspendedForCapture = false
-            CapsuleController.shared.sync()
-            let smartUnwrap = settings.ocrSmartUnwrap
-            let sourceLines = OCRCapture.mergeLines(rawLines, smartUnwrap: smartUnwrap, minimumLength: 1)
-            guard !sourceLines.isEmpty else { throw CaptureError.providerUnavailable("选区内没有识别到文字，请重新框选。") }
+    // MARK: - Studio Actions
 
-            if mode == .extractOnly {
-                let joined = sourceLines.joined(separator: "\n")
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(joined, forType: .string)
-                let model = RegionResultModel(
-                    mode: .extractOnly,
-                    rawLines: rawLines,
-                    sourceLines: sourceLines,
-                    translatedLines: [],
-                    smartUnwrap: smartUnwrap,
-                    displayTab: .original
-                )
-                showResult(model: model, at: rect)
-                QuickActionStatus.shared.finish(token, result: joined, detail: "已提取文字并复制到剪贴板") { [weak self] in
-                    self?.resultPanel?.orderFrontRegardless()
-                }
+    private func confirmAndCopy() {
+        let globalRect = globalSelectionRect()
+        guard let image = renderSelectionImage(includeAnnotations: true) else {
+            cancel()
+            return
+        }
+        ScreenshotRenderer.copyToPasteboard(image)
+        let w = Int(globalRect.width.rounded())
+        let h = Int(globalRect.height.rounded())
+        if let token = statusToken {
+            QuickActionStatus.shared.finish(
+                token,
+                result: "已复制截图（\(w) × \(h)）到剪贴板。",
+                detail: "截图已复制 · 可直接 ⌘V 粘贴"
+            )
+        }
+        dismissStudio(restoreCapsule: true, collapseExpandedCapsule: false)
+    }
+
+    private func pinSelectionToScreen() {
+        let globalRect = globalSelectionRect()
+        guard let image = renderSelectionImage(includeAnnotations: true) else {
+            cancel()
+            return
+        }
+        if let token = statusToken {
+            QuickActionStatus.shared.finish(
+                token,
+                result: "已将截图贴图固定到屏幕。",
+                detail: "滚轮缩放 · 双击关闭 · 右键更多操作"
+            )
+        }
+        dismissStudio(restoreCapsule: true, collapseExpandedCapsule: true)
+        PinnedScreenshotController.shared.pin(cgImage: image, at: globalRect)
+    }
+
+    private func translateSelection(targetLanguage: TargetLanguage?) {
+        if let targetLanguage {
+            AppSettings.shared.targetLanguageCode = targetLanguage.code
+        }
+        let globalRect = globalSelectionRect()
+        // Use clean base image for maximum OCR fidelity when translating.
+        guard let image = renderSelectionImage(includeAnnotations: false) else {
+            cancel()
+            return
+        }
+        dismissStudio(restoreCapsule: true, collapseExpandedCapsule: true)
+        runOCROnImage(image, at: globalRect, mode: .translate)
+    }
+
+    private func extractTextFromSelection() {
+        let globalRect = globalSelectionRect()
+        guard let image = renderSelectionImage(includeAnnotations: false) else {
+            cancel()
+            return
+        }
+        dismissStudio(restoreCapsule: true, collapseExpandedCapsule: true)
+        runOCROnImage(image, at: globalRect, mode: .extractOnly)
+    }
+
+    private func scanQRFromSelection() {
+        let globalRect = globalSelectionRect()
+        guard let image = renderSelectionImage(includeAnnotations: false) else {
+            studioState.showToast("请先框选需要扫描的区域")
+            return
+        }
+        Task { @MainActor [weak self] in
+            let payloads = await ScreenshotQRScanner.scan(image)
+            guard let self else { return }
+            if payloads.isEmpty {
+                self.studioState.showToast("未在选区内检测到二维码或条形码")
                 return
             }
-
-            let result = try await TranslateRouter.translate(texts: sourceLines,
-                                                             source: settings.sourceLanguage,
-                                                             target: settings.targetLanguage,
-                                                             preferred: settings.providerID,
-                                                             fallbackToApple: settings.fallbackToApple,
-                                                             config: settings.providerConfig)
-            guard statusToken == token, !Task.isCancelled else { return }
-            let model = RegionResultModel(
-                mode: .translate,
-                rawLines: rawLines,
-                sourceLines: sourceLines,
-                translatedLines: result.texts,
-                smartUnwrap: smartUnwrap,
-                displayTab: .translated
-            )
-            showResult(model: model, at: rect)
-            QuickActionStatus.shared.finish(token, result: result.texts.joined(separator: "\n")) { [weak self] in self?.resultPanel?.orderFrontRegardless() }
-        } catch {
-            guard statusToken == token, !Task.isCancelled else { return }
-            CapsuleController.shared.suspendedForCapture = false
-            CapsuleController.shared.sync()
-            QuickActionStatus.shared.fail(token, message: error.localizedDescription)
-            showResult(lines: ["识别/翻译失败：\(error.localizedDescription)"], at: rect)
+            let joined = payloads.joined(separator: "\n")
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(joined, forType: .string)
+            if let token = self.statusToken {
+                QuickActionStatus.shared.finish(
+                    token,
+                    result: joined,
+                    detail: "已识别 \(payloads.count) 个码并复制到剪贴板"
+                ) { [weak self] in
+                    self?.resultPanel?.orderFrontRegardless()
+                }
+            }
+            self.dismissStudio(restoreCapsule: true, collapseExpandedCapsule: true)
+            self.showQRResult(payloads: payloads, at: globalRect)
         }
+    }
+
+    private func askAISelection() {
+        guard let image = renderSelectionImage(includeAnnotations: true) else {
+            cancel()
+            return
+        }
+        dismissStudio(restoreCapsule: true, collapseExpandedCapsule: true)
+        sendImageToAI(image)
+    }
+
+    private func saveSelectionAsPNG() {
+        guard let image = renderSelectionImage(includeAnnotations: true) else {
+            cancel()
+            return
+        }
+        dismissStudio(restoreCapsule: true, collapseExpandedCapsule: false)
+        savePNG(image)
+    }
+
+    // MARK: - Reusable Image Entry Points (also used by PinnedScreenshotController)
+
+    func runOCROnImage(_ cgImage: CGImage, at rect: CGRect, mode: Mode) {
+        ocrTask?.cancel()
+        currentMode = mode
+        let token = QuickActionStatus.shared.begin(
+            mode == .extractOnly ? "截图提字" : "截图翻译",
+            detail: "正在识别选区文字…"
+        )
+        statusToken = token
+        ocrTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let settings = AppSettings.shared
+            do {
+                let rawLines = try await OCRCapture.ocr(cgImage)
+                guard self.statusToken == token, !Task.isCancelled else { return }
+                let smartUnwrap = settings.ocrSmartUnwrap
+                let sourceLines = OCRCapture.mergeLines(rawLines, smartUnwrap: smartUnwrap, minimumLength: 1)
+                guard !sourceLines.isEmpty else {
+                    throw CaptureError.providerUnavailable("选区内没有识别到文字，请重新框选。")
+                }
+
+                if mode == .extractOnly {
+                    let joined = sourceLines.joined(separator: "\n")
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(joined, forType: .string)
+                    let model = RegionResultModel(
+                        mode: .extractOnly,
+                        rawLines: rawLines,
+                        sourceLines: sourceLines,
+                        translatedLines: [],
+                        smartUnwrap: smartUnwrap,
+                        displayTab: .original
+                    )
+                    self.showResult(model: model, at: rect)
+                    QuickActionStatus.shared.finish(token, result: joined, detail: "已提取文字并复制到剪贴板") { [weak self] in
+                        self?.resultPanel?.orderFrontRegardless()
+                    }
+                    return
+                }
+
+                let result = try await TranslateRouter.translate(
+                    texts: sourceLines,
+                    source: settings.sourceLanguage,
+                    target: settings.targetLanguage,
+                    preferred: settings.providerID,
+                    fallbackToApple: settings.fallbackToApple,
+                    config: settings.providerConfig
+                )
+                guard self.statusToken == token, !Task.isCancelled else { return }
+                let model = RegionResultModel(
+                    mode: .translate,
+                    rawLines: rawLines,
+                    sourceLines: sourceLines,
+                    translatedLines: result.texts,
+                    smartUnwrap: smartUnwrap,
+                    displayTab: .translated
+                )
+                self.showResult(model: model, at: rect)
+                QuickActionStatus.shared.finish(token, result: result.texts.joined(separator: "\n")) { [weak self] in
+                    self?.resultPanel?.orderFrontRegardless()
+                }
+            } catch {
+                guard self.statusToken == token, !Task.isCancelled else { return }
+                QuickActionStatus.shared.fail(token, message: error.localizedDescription)
+                self.showResult(lines: ["识别/翻译失败：\(error.localizedDescription)"], at: rect)
+            }
+        }
+    }
+
+    func scanQR(in cgImage: CGImage, at rect: CGRect) {
+        Task { @MainActor [weak self] in
+            let payloads = await ScreenshotQRScanner.scan(cgImage)
+            guard let self else { return }
+            if payloads.isEmpty {
+                self.showResult(lines: ["未在图片中检测到二维码或条形码。"], at: rect)
+                return
+            }
+            let joined = payloads.joined(separator: "\n")
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(joined, forType: .string)
+            self.showQRResult(payloads: payloads, at: rect)
+        }
+    }
+
+    func sendImageToAI(_ cgImage: CGImage) {
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        let image = NSImage(size: NSSize(width: cgImage.width, height: cgImage.height))
+        image.addRepresentation(rep)
+        do {
+            let attachment = try ExplanationAttachment.image(image, displayName: "屏幕截图.jpg")
+            let ai = AIAssistantModel.shared
+            if ai.pendingAttachments.count >= 4 {
+                ai.pendingAttachments.removeFirst()
+            }
+            ai.pendingAttachments.append(attachment)
+            MainWindowController.shared.show(pane: .ai)
+        } catch {
+            showResult(lines: ["添加到 AI 助手失败：\(error.localizedDescription)"], at: CGRect(x: 300, y: 300, width: 360, height: 180))
+        }
+    }
+
+    func savePNG(_ cgImage: CGImage) {
+        guard let data = ScreenshotRenderer.pngData(from: cgImage) else { return }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = "LingoOS-截图-\(formatter.string(from: Date())).png"
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try data.write(to: url, options: .atomic)
+                if let token = statusToken {
+                    QuickActionStatus.shared.finish(token, result: url.path, detail: "已保存截图到 \(url.lastPathComponent)")
+                }
+            } catch {
+                Log.error("Failed to save screenshot PNG: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func showQRResult(payloads: [String], at rect: CGRect) {
+        activeResultModel = nil
+        let panel = resultPanel ?? makeResultPanel()
+        (panel.contentViewController as? NSHostingController<AnyView>)?.rootView =
+            AnyView(ScreenshotQRResultView(
+                payloads: payloads,
+                onTranslate: { [weak self] text in
+                    self?.translateQRText(text, at: rect)
+                },
+                onClose: { [weak self] in
+                    self?.resultPanel?.orderOut(nil)
+                }
+            ))
+        let center = NSPoint(x: rect.midX, y: rect.midY)
+        let visible = NSScreen.screens.first(where: { $0.frame.contains(center) })?.visibleFrame
+            ?? NSScreen.screens.first(where: { $0.frame.intersects(rect) })?.visibleFrame
+            ?? NSScreen.main?.visibleFrame ?? rect
+        var frame = Self.resultFrame(lines: payloads, region: rect, visible: visible)
+        frame.size.height = min(max(frame.height, 200), visible.height)
+        panel.setFrame(frame, display: true)
+        panel.orderFrontRegardless()
+        resultPanel = panel
+    }
+
+    private func translateQRText(_ text: String, at rect: CGRect) {
+        let model = RegionResultModel(
+            mode: .translate,
+            rawLines: [],
+            sourceLines: [text],
+            translatedLines: [],
+            smartUnwrap: false,
+            displayTab: .translated
+        )
+        showResult(model: model, at: rect)
+        retranslate(model: model)
     }
 
     func toggleSmartUnwrap(for model: RegionResultModel) {
@@ -367,46 +747,99 @@ final class RegionResultModel: ObservableObject {
     }
 }
 
-/// Dims nothing itself (the window does); draws the live selection rectangle + handles.
-final class SelectionOverlayView: NSView {
-    var rect: CGRect = .zero { didSet { needsDisplay = true } }
-    var hint = "拖拽框选要翻译的区域　·　Esc 取消"
+private final class ScreenshotOverlayWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
 
-    override var acceptsFirstResponder: Bool { true }
+private struct ScreenshotQRResultView: View {
+    let payloads: [String]
+    let onTranslate: (String) -> Void
+    let onClose: () -> Void
+    @State private var isPinned = false
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        guard rect.width > 2, rect.height > 2 else {
-            // hint text
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.alignment = .center
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 15, weight: .medium),
-                .foregroundColor: NSColor.white.withAlphaComponent(0.9),
-                .paragraphStyle: paragraph,
-            ]
-            let size = (hint as NSString).size(withAttributes: attrs)
-            let origin = NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2)
-            (hint as NSString).draw(at: origin, withAttributes: attrs)
-            return
+    private var primaryURL: URL? {
+        for raw in payloads {
+            if let url = URL(string: raw), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+                return url
+            }
         }
-        // convert bottom-left-origin rect to view coords (view is flipped? NSWindow content isn't flipped by default)
-        let viewRect = rect
-        context.setFillColor(NSColor.clear.cgColor)
-        context.clear(bounds)
-        // darken outside
-        context.setFillColor(NSColor.black.withAlphaComponent(0.35).cgColor)
-        context.fill(bounds)
-        context.clear(viewRect)
-        // border + handles
-        context.setStrokeColor(NSColor.systemBlue.cgColor)
-        context.setLineWidth(2)
-        context.stroke(viewRect)
-        context.setFillColor(NSColor.systemBlue.cgColor)
-        for corner in [CGPoint(x: viewRect.minX, y: viewRect.minY), CGPoint(x: viewRect.maxX, y: viewRect.minY),
-                       CGPoint(x: viewRect.minX, y: viewRect.maxY), CGPoint(x: viewRect.maxX, y: viewRect.maxY)] {
-            context.fill(CGRect(x: corner.x - 4, y: corner.y - 4, width: 8, height: 8))
+        return nil
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                FloatingPanelDragArea(
+                    title: "识别二维码（已复制）",
+                    icon: "qrcode.viewfinder",
+                    onDrag: { isPinned = true }
+                )
+                Button { isPinned.toggle() } label: {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .buttonStyle(MacIconButtonStyle(active: isPinned))
+                .help(isPinned ? "已固定" : "固定结果浮层")
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .buttonStyle(MacIconButtonStyle())
+                .help("关闭结果浮层")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(payloads.enumerated()), id: \.offset) { index, payload in
+                        Text(payload)
+                            .font(.body.weight(.medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if index + 1 < payloads.count {
+                            Divider()
+                        }
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Divider()
+
+            HStack(spacing: 8) {
+                if let url = primaryURL {
+                    Button {
+                        NSWorkspace.shared.open(url)
+                    } label: {
+                        Label("打开链接", systemImage: "safari")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+
+                Button("翻译内容") {
+                    onTranslate(payloads.joined(separator: "\n"))
+                }
+                .buttonStyle(.bordered)
+                .disabled(payloads.isEmpty)
+
+                Spacer()
+
+                CopyActionButton(title: "复制", style: .bordered, font: .callout) {
+                    payloads.joined(separator: "\n")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .floatingPanelShell(cornerRadius: 14)
     }
 }
 

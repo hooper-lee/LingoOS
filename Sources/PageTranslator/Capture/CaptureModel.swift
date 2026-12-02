@@ -102,13 +102,15 @@ enum CaptureError: LocalizedError {
         case .noTarget:
             return "找不到前台应用窗口。"
         case .javascriptFromAppleEventsDisabled(let app):
+            let menuPath = app == "Safari"
+                ? "菜单栏「开发」→ 勾选「允许 Apple 事件中的 JavaScript」（若无开发菜单，请先在 Safari 设置 → 高级 中开启）"
+                : "菜单栏「视图 → 开发者」→ 勾选「允许 Apple 事件中的 JavaScript」"
             return """
-            \(app) 拒绝了脚本注入。请先在浏览器中打开开关：
+            「\(app)」未开启网页脚本开关，暂时无法弹出网页内翻译条。
 
-            · Chrome / Edge / Brave / Arc：菜单栏 视图 → 开发者 → 勾选「允许 Apple 事件中的 JavaScript」
-            · Safari：菜单栏 开发 → 勾选「允许 Apple 事件中的 JavaScript」
-
-            开启后重新按快捷键即可。也可以改用「辅助功能」或「OCR」抓取方式。
+            开启步骤（仅需设置一次）：
+            1. 切回 \(app)，点击顶部\(menuPath)
+            2. 回到网页重新点击「翻译网页」（或按 ⌥⌘B）即可直接出现网页翻译条
             """
         case .permissionMissing(let detail):
             return detail

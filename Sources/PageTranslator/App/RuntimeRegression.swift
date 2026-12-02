@@ -1,5 +1,7 @@
 import Foundation
 import AppKit
+import CoreImage
+import SwiftUI
 import WebKit
 import PDFKit
 
@@ -207,6 +209,160 @@ final class RuntimeTests {
         XCTAssertFalse(state.busy)
         XCTAssertEqual(QuickActionStatus.shared.phase, .failed)
         XCTAssertFalse(MainWindowController.shared.isWindowOnScreen)
+    }
+    @MainActor func testBrowserSwitchClassification() {
+        let chrome = BrowserProfile.profile(for: "com.google.Chrome")!
+        let jsDisabled = BrowserScriptCapture.classify(
+            message: "Google Chrome got an error: Executing JavaScript through AppleScript is turned off.",
+            code: 12,
+            profile: chrome
+        )
+        if case .javascriptFromAppleEventsDisabled(let name) = jsDisabled as? CaptureError {
+            XCTAssertEqual(name, "Chrome")
+        } else {
+            XCTFail("Expected javascriptFromAppleEventsDisabled for Chrome JS off")
+        }
+        let safari = BrowserProfile.profile(for: "com.apple.Safari")!
+        let safariDisabled = BrowserScriptCapture.classify(
+            message: "You must enable the 'Allow JavaScript from Apple Events' option in Safari's Develop menu.",
+            code: 1751,
+            profile: safari
+        )
+        if case .javascriptFromAppleEventsDisabled(let name) = safariDisabled as? CaptureError {
+            XCTAssertEqual(name, "Safari")
+        } else {
+            XCTFail("Expected javascriptFromAppleEventsDisabled for Safari JS off")
+        }
+        let autoDenied = BrowserScriptCapture.classify(
+            message: "Not authorized to send Apple events to Google Chrome.",
+            code: -1743,
+            profile: chrome
+        )
+        if case .permissionMissing(let detail) = autoDenied as? CaptureError {
+            XCTAssertTrue(detail.contains("自动化权限"))
+        } else {
+            XCTFail("Expected permissionMissing for -1743 automation denial")
+        }
+        XCTAssertTrue((CaptureError.javascriptFromAppleEventsDisabled("Chrome").errorDescription ?? "").contains("允许 Apple 事件中的 JavaScript"))
+    }
+    @MainActor func testWindowReopenPreservesActivePane() {
+        let state = AppState.shared
+        let origPane = state.mainPane
+        let origTab = state.settingsTab
+        defer {
+            MainWindowController.shared.hide()
+            state.mainPane = origPane
+            state.settingsTab = origTab
+        }
+        state.mainPane = .settings
+        state.settingsTab = .backend
+        MainWindowController.shared.show()
+        XCTAssertEqual(state.mainPane, .settings)
+        XCTAssertEqual(state.settingsTab, .backend)
+        MainWindowController.shared.show(pane: .home)
+        XCTAssertEqual(state.mainPane, .home)
+    }
+    @MainActor func testScreenshotStudioRendererAndToolbar() async throws {
+        // 1. State undo/redo & auto-incrementing step badge numbers
+        let studio = ScreenshotStudioState()
+        XCTAssertEqual(studio.nextStepNumber, 1)
+        studio.commitAnnotation(ScreenshotAnnotation(tool: .stepNumber, start: CGPoint(x: 20, y: 20), end: CGPoint(x: 20, y: 20), stepNumber: studio.nextStepNumber))
+        XCTAssertEqual(studio.nextStepNumber, 2)
+        studio.commitAnnotation(ScreenshotAnnotation(tool: .arrow, start: CGPoint(x: 10, y: 10), end: CGPoint(x: 50, y: 40)))
+        XCTAssertEqual(studio.annotations.count, 2)
+        studio.undo()
+        XCTAssertEqual(studio.annotations.count, 1)
+        XCTAssertTrue(studio.canRedo)
+        studio.redo()
+        XCTAssertEqual(studio.annotations.count, 2)
+
+        // 2. Render annotated screenshot + privacy mosaic/blur into Retina CGImage + PNG
+        let ctx = CGContext(
+            data: nil, width: 200, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        ctx.setFillColor(NSColor.systemBlue.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 120))
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fill(CGRect(x: 20, y: 20, width: 60, height: 40))
+        let baseBackdrop = ctx.makeImage()!
+        let backdrop = ScreenBackdrop(frame: CGRect(x: 0, y: 0, width: 100, height: 60), scale: 2.0, image: baseBackdrop)
+        let annotations: [ScreenshotAnnotation] = [
+            ScreenshotAnnotation(tool: .mosaic, start: CGPoint(x: 5, y: 5), end: CGPoint(x: 35, y: 30), intensity: 10),
+            ScreenshotAnnotation(tool: .blur, start: CGPoint(x: 40, y: 10), end: CGPoint(x: 80, y: 45), intensity: 8),
+            ScreenshotAnnotation(tool: .rectangle, start: CGPoint(x: 8, y: 8), end: CGPoint(x: 60, y: 48)),
+            ScreenshotAnnotation(tool: .ellipse, start: CGPoint(x: 15, y: 15), end: CGPoint(x: 70, y: 50)),
+            ScreenshotAnnotation(tool: .line, start: CGPoint(x: 4, y: 4), end: CGPoint(x: 80, y: 52)),
+            ScreenshotAnnotation(tool: .arrow, start: CGPoint(x: 10, y: 50), end: CGPoint(x: 85, y: 15)),
+            ScreenshotAnnotation(tool: .pen, start: CGPoint(x: 10, y: 10), end: CGPoint(x: 30, y: 35), points: [CGPoint(x: 10, y: 10), CGPoint(x: 20, y: 28), CGPoint(x: 30, y: 35)]),
+            ScreenshotAnnotation(tool: .highlighter, start: CGPoint(x: 12, y: 20), end: CGPoint(x: 60, y: 20), points: [CGPoint(x: 12, y: 20), CGPoint(x: 60, y: 20)]),
+            ScreenshotAnnotation(tool: .stepNumber, start: CGPoint(x: 25, y: 30), end: CGPoint(x: 25, y: 30), stepNumber: 1),
+            ScreenshotAnnotation(tool: .text, start: CGPoint(x: 18, y: 18), end: CGPoint(x: 18, y: 18), text: "OK"),
+        ]
+        let rendered = ScreenshotRenderer.renderFinalImage(
+            backdrops: [backdrop],
+            overlayOrigin: .zero,
+            selectionRect: CGRect(x: 0, y: 0, width: 100, height: 60),
+            annotations: annotations,
+            scale: 2.0
+        )
+        XCTAssertNotNil(rendered)
+        XCTAssertEqual(rendered?.width ?? 0, 200)
+        XCTAssertEqual(rendered?.height ?? 0, 120)
+        XCTAssertNotNil(rendered.flatMap { ScreenshotRenderer.pngData(from: $0) })
+
+        // 3. Toolbar placement stays inside screen bounds and flips above near bottom edge
+        let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let barSize = NSSize(width: 680, height: 48)
+        let bottomSelection = CGRect(x: 300, y: 10, width: 400, height: 120)
+        let flippedFrame = ScreenshotRenderer.toolbarFrame(selectionRect: bottomSelection, toolbarSize: barSize, visible: visible)
+        XCTAssertTrue(visible.contains(flippedFrame))
+        XCTAssertTrue(flippedFrame.minY >= bottomSelection.maxY)
+
+        // 4. QR code detection on a synthetic QR image
+        let qrURL = "https://github.com/hooper-lee/LingoOS"
+        let qrFilter = CIFilter(name: "CIQRCodeGenerator")!
+        qrFilter.setValue(qrURL.data(using: .utf8), forKey: "inputMessage")
+        let scaledQR = qrFilter.outputImage!.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
+        let padExtent = scaledQR.extent.insetBy(dx: -24, dy: -24)
+        let whiteBG = CIImage(color: .white).cropped(to: padExtent)
+        let composedQR = scaledQR.composited(over: whiteBG)
+        let qrCG = CIContext().createCGImage(composedQR, from: padExtent)!
+        let decoded = await ScreenshotQRScanner.scan(qrCG)
+        XCTAssertEqual(decoded, [qrURL])
+
+        // 5. Real NSHostingView<ScreenshotToolbarView> lays out non-zero inside ScreenshotCanvasView
+        let actions = ScreenshotToolbarActions(
+            onDragBy: { _ in },
+            onPin: {},
+            onTranslate: { _ in },
+            onExtractText: {},
+            onScanQR: {},
+            onAskAI: {},
+            onUndo: {},
+            onSave: {},
+            onCancel: {},
+            onConfirm: {},
+            onToolChanged: {}
+        )
+        let host = NSHostingView(rootView: ScreenshotToolbarView(state: studio, actions: actions))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertTrue(host.fittingSize.width >= 480)
+        XCTAssertTrue(host.fittingSize.height >= 44)
+
+        let canvas = ScreenshotCanvasView(
+            frame: CGRect(x: 0, y: 0, width: 1200, height: 800),
+            backdrops: [ScreenBackdrop(frame: CGRect(x: 0, y: 0, width: 1200, height: 800), scale: 2.0, image: baseBackdrop)],
+            overlayOrigin: .zero,
+            studioState: studio
+        )
+        canvas.attachToolbar(host)
+        canvas.setSelectionRectForTesting(CGRect(x: 200, y: 260, width: 700, height: 300))
+        canvas.positionToolbar(in: CGRect(x: 0, y: 0, width: 1200, height: 800), preservingTop: false, userMoved: false)
+        XCTAssertFalse(host.isHidden)
+        XCTAssertTrue(host.frame.width >= 480)
+        XCTAssertTrue(host.frame.height >= 44)
+        XCTAssertTrue(host.frame.maxY <= 260)
     }
     @MainActor func testOCRResultFitsWrappedTextAndScreen() {
         let screen = NSRect(x: -1280, y: -200, width: 1280, height: 720)
@@ -1117,6 +1273,9 @@ enum RuntimeRegression {
                 tests.testOCRResultFitsWrappedTextAndScreen()
                 tests.testContextProbeRouting()
                 try await tests.testCapsuleFailureDoesNotOpenWorkspace()
+                tests.testBrowserSwitchClassification()
+                tests.testWindowReopenPreservesActivePane()
+                try await tests.testScreenshotStudioRendererAndToolbar()
                 try tests.testIncompleteTranslationsCannotReportSuccess()
                 try await tests.testCacheDeduplicatesAndSeparatesContext()
                 await tests.testPrivateModeBlocksAI()

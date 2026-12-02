@@ -1,5 +1,44 @@
 import AppKit
 
+/// Dims nothing itself (the window does); draws the live selection rectangle + handles.
+final class SelectionOverlayView: NSView {
+    var rect: CGRect = .zero { didSet { needsDisplay = true } }
+    var hint = "拖拽框选要加入对话的画面　·　Esc 取消"
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        guard rect.width > 2, rect.height > 2 else {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = .center
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 15, weight: .medium),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.9),
+                .paragraphStyle: paragraph,
+            ]
+            let size = (hint as NSString).size(withAttributes: attrs)
+            let origin = NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2)
+            (hint as NSString).draw(at: origin, withAttributes: attrs)
+            return
+        }
+        let viewRect = rect
+        context.setFillColor(NSColor.clear.cgColor)
+        context.clear(bounds)
+        context.setFillColor(NSColor.black.withAlphaComponent(0.35).cgColor)
+        context.fill(bounds)
+        context.clear(viewRect)
+        context.setStrokeColor(NSColor.systemBlue.cgColor)
+        context.setLineWidth(2)
+        context.stroke(viewRect)
+        context.setFillColor(NSColor.systemBlue.cgColor)
+        for corner in [CGPoint(x: viewRect.minX, y: viewRect.minY), CGPoint(x: viewRect.maxX, y: viewRect.minY),
+                       CGPoint(x: viewRect.minX, y: viewRect.maxY), CGPoint(x: viewRect.maxX, y: viewRect.maxY)] {
+            context.fill(CGRect(x: corner.x - 4, y: corner.y - 4, width: 8, height: 8))
+        }
+    }
+}
+
 /// Region picker used by the explanation composer. It returns the image without OCR or
 /// translation so the user's visual question and selected-text context stay in one request.
 @MainActor

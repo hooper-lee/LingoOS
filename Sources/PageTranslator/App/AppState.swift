@@ -206,7 +206,7 @@ final class AppState: ObservableObject {
                     QuickActionStatus.shared.fail(token, message: error.localizedDescription)
                     self.capsuleExpanded = true
                     CapsuleController.shared.sync()
-                } else { MainWindowController.shared.show() }
+                } else { MainWindowController.shared.show(pane: .translate) }
             }
         }
     }
@@ -281,7 +281,7 @@ final class AppState: ObservableObject {
         finish()
 
         if !presentsInCapsule, settings.showPanelAutomatically, !userClosedWindowDuringRun {
-            MainWindowController.shared.show()
+            MainWindowController.shared.show(pane: .translate)
             windowOpenedByCurrentRun = true
         }
     }
@@ -336,8 +336,8 @@ final class AppState: ObservableObject {
             // with an explicit explanation, instead of a bare error or a silent switch.
             var note = ""
             switch error {
-            case .javascriptFromAppleEventsDisabled(let name):
-                note = "「\(name)」未开启「允许 Apple 事件中的 JavaScript」，无法网页直出，已改为抽取显示。开启后默认直出。"
+            case .javascriptFromAppleEventsDisabled:
+                throw error
             case .emptyContent(let name):
                 note = "「\(name)」这个页面的正文在画布/虚拟层中（如飞书文档、Notion），无法网页直出，已改为抽取显示。"
             case .providerUnavailable(let detail):
@@ -404,7 +404,7 @@ final class AppState: ObservableObject {
         lastDuration = Date().timeIntervalSince(started)
         finish()
         if !presentsInCapsule, settings.showPanelAutomatically, !userClosedWindowDuringRun {
-            MainWindowController.shared.show()
+            MainWindowController.shared.show(pane: .translate)
             windowOpenedByCurrentRun = true
         }
     }
@@ -462,7 +462,7 @@ final class AppState: ObservableObject {
             notes = ["已导出整份双语 PDF：\(url.lastPathComponent)。每个原始页面后紧跟保留原版式的译文页；扫描页会附加纯文本译文页。原文件未改动。"]
             lastDuration = Date().timeIntervalSince(started)
             finish()
-            if !presentsInCapsule { MainWindowController.shared.show(); windowOpenedByCurrentRun = true }
+            if !presentsInCapsule { MainWindowController.shared.show(pane: .translate); windowOpenedByCurrentRun = true }
             return
         }
 
@@ -514,7 +514,7 @@ final class AppState: ObservableObject {
         lastDuration = Date().timeIntervalSince(started)
         finish()
         if !presentsInCapsule {
-            MainWindowController.shared.show()
+            MainWindowController.shared.show(pane: .translate)
             windowOpenedByCurrentRun = true
         }
     }
@@ -535,7 +535,7 @@ final class AppState: ObservableObject {
         notes = ["已还原为替换前的原文：\(written.url.lastPathComponent)"]
         finish()
         if !presentsInCapsule {
-            MainWindowController.shared.show()
+            MainWindowController.shared.show(pane: .translate)
             windowOpenedByCurrentRun = true
         }
     }
@@ -675,10 +675,20 @@ final class AppState: ObservableObject {
         }
         else if mode == .restore || mode == .officeCopy { text = notes.joined(separator: "\n") }
         else { text = translations.joined(separator: "\n\n") }
+        let detailText: String
+        if mode == .summarize {
+            detailText = "总结已生成 · 可随时查看浮层"
+        } else if inPage {
+            detailText = "译文已显示在原网页"
+        } else if mode == .smart, let firstNote = notes.first, !firstNote.isEmpty {
+            detailText = firstNote
+        } else {
+            detailText = "操作完成 · 点击结果查看"
+        }
         QuickActionStatus.shared.finish(
             token,
             result: text,
-            detail: mode == .summarize ? "总结已生成 · 可随时查看浮层" : (inPage ? "译文已显示在原网页" : "操作完成 · 点击结果查看")
+            detail: detailText
         ) {
             if mode == .summarize, let card = self.summaryConversation {
                 SelectionCardController.shared.showPreparedSummary(card, atScreenEdge: true)
@@ -687,11 +697,11 @@ final class AppState: ObservableObject {
             }
         }
         if !inPage && mode != .restore && mode != .officeCopy {
+            if capsuleExpanded {
+                capsuleExpanded = false
+                CapsuleController.shared.syncSize()
+            }
             if mode == .summarize, let card = self.summaryConversation {
-                if capsuleExpanded {
-                    capsuleExpanded = false
-                    CapsuleController.shared.syncSize()
-                }
                 SelectionCardController.shared.showPreparedSummary(card, atScreenEdge: true)
             } else {
                 ContextResultController.shared.show(title: title, text: text, atScreenEdge: false)

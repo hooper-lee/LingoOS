@@ -102,7 +102,7 @@ struct CapsuleView: View {
                 action("输入", icon: "square.and.pencil", hint: "翻译当前输入框的内容", run: LingoActions.writing)
                 action("截图", icon: "viewfinder", hint: "框选屏幕区域并翻译", run: LingoActions.ocr)
                 Divider().frame(height: 18)
-                Button { MainWindowController.shared.show(pane: .home) } label: {
+                Button { MainWindowController.shared.show() } label: {
                     Image(systemName: "square.grid.2x2")
                         .font(.system(size: 12, weight: .medium))
                 }
@@ -116,7 +116,7 @@ struct CapsuleView: View {
                     petStatusIcon
                     Text(status).font(.caption.weight(.semibold)).lineLimit(1)
                 }
-                if target.kind == .web {
+                if target.kind == .web && quick.phase != .failed {
                     HStack {
                         Text("译文直接显示在原网页").font(.caption2).foregroundStyle(.secondary)
                         Spacer()
@@ -149,6 +149,13 @@ struct CapsuleView: View {
                             quick.result
                         }
                         if quick.canReopen { Button(quick.reopenTitle) { quick.showResult() } }
+                    } else if quick.phase == .failed && (quick.detail.contains("允许 Apple 事件中的 JavaScript") || quick.detail.contains("自动化权限")) {
+                        Button("打开自动化设置") { Permissions.openSettings(pane: .automation) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        Button("重新翻译网页", action: LingoActions.web)
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
                     } else {
                         Text(busy ? "完成后可在这里查看结果" : "操作直接作用于当前内容")
                             .font(.caption2).foregroundStyle(.secondary)

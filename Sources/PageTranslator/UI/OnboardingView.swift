@@ -14,7 +14,7 @@ struct OnboardingView: View {
     private let stepTitles = ["认识 LingoOS", "权限准备", "引擎与语言", "快捷操作"]
 
     private var versionString: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.2"
     }
 
     var body: some View {

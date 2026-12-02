@@ -42,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        MainWindowController.shared.show(pane: .home)
+        MainWindowController.shared.show()
         return true
     }
 
@@ -80,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp {
             closeMenu()
-            MainWindowController.shared.show(pane: .home)
+            MainWindowController.shared.show()
             return
         }
         if popover.isShown { closeMenu(); return }

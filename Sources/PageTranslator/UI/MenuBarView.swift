@@ -20,7 +20,7 @@ struct MenuBarView: View {
                 }
                 Spacer()
                 Button {
-                    open(.home)
+                    open(nil)
                 } label: {
                     Text("工作台")
                 }
@@ -70,7 +70,7 @@ struct MenuBarView: View {
             Divider()
 
             VStack(spacing: 2) {
-                footerRow("打开完整工作台…", shortcut: "⌘0") { open(.home) }
+                footerRow("打开完整工作台…", shortcut: "⌘0") { open(nil) }
                 footerRow("使用指引…", shortcut: "") {
                     state.showOnboarding = true
                     open(.home)
@@ -83,7 +83,7 @@ struct MenuBarView: View {
         .frame(width: 288)
     }
 
-    private func open(_ pane: AppState.MainPane) {
+    private func open(_ pane: AppState.MainPane? = nil) {
         AppDelegate.shared?.closeMenu()
         MainWindowController.shared.show(pane: pane)
     }

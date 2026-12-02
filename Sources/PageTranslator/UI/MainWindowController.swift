@@ -20,8 +20,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         return window.isVisible && !window.isMiniaturized
     }
 
-    func show(pane: AppState.MainPane = .translate) {
-        AppState.shared.mainPane = pane
+    func show(pane: AppState.MainPane? = nil) {
+        if let pane {
+            AppState.shared.mainPane = pane
+        }
         let window = ensureWindow()
         if window.isMiniaturized { window.deminiaturize(nil) }
         // Follow the cursor's Space/screen: the window does not join all Spaces (the capsule

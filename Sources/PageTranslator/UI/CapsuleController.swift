@@ -389,7 +389,7 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
         AppSettings.shared.capsuleDockEdge = AppSettings.shared.capsuleDockEdge == .trailing ? .leading : .trailing
     }
     @objc private func togglePetRoaming() { AppSettings.shared.petRoaming.toggle() }
-    @objc private func openWorkspace() { MainWindowController.shared.show(pane: .home) }
+    @objc private func openWorkspace() { MainWindowController.shared.show() }
     @objc private func hidePet() { AppSettings.shared.showCapsule = false }
 
     private func observeVisibility() {
