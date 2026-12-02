@@ -1,6 +1,6 @@
 # 🌐 LingoOS — 让整个 Mac，都说你的语言
 
-> 原生 macOS AI 翻译与跨应用阅读助手 — 零第三方运行时依赖，覆盖网页原位翻译、文档阅读与写回、划词工具条、输入框原地译、截图 OCR、文件拖拽与双语实时字幕
+> 原生 macOS AI 翻译与跨应用阅读助手 — 无 Electron 等第三方运行时，覆盖网页原位翻译、文档阅读与写回、划词工具条、输入框原地译、截图 OCR、文件拖拽与双语实时字幕
 
 ![macOS](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple)
 ![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)
@@ -75,13 +75,13 @@
 ### 环境要求
 
 - **操作系统**：macOS 15.0 (Sequoia) 或更高版本（支持 Apple Silicon 与 Intel Mac）
-- **编译工具**：Xcode 或 Apple Command Line Tools（Swift 6.0+，Xcode 16+ / SwiftPM，仅源码编译时需要）
+- **编译工具**：Xcode 或 Apple Command Line Tools（Swift 6.0+ 工具链，工程使用 Swift 5 语言模式；Xcode 16+ / SwiftPM，仅源码编译时需要）
 
 ### 直接下载安装包（推荐）
 
 1. 前往 [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) 下载最新的通用安装包 `LingoOS-2.0.1-macOS-universal-*.zip`（同时兼容 Apple Silicon 与 Intel Mac）。
 2. 解压后将 `LingoOS.app` 拖入「应用程序（`/Applications`）」文件夹。
-3. 开源分发包使用临时签名、未经 Apple 公证：首次启动请右键 `LingoOS.app` → 选择「打开」并确认；或在终端执行 `xattr -cr /Applications/LingoOS.app` 后直接双击启动。首次打开将自动弹出 **4 步交互式使用指引**（也可随时从首页、菜单栏或顶部菜单重开）。
+3. 开源分发包使用临时签名、未经 Apple 公证：首次启动请右键 `LingoOS.app` → 选择「打开」并确认；或在终端执行 `xattr -cr /Applications/LingoOS.app` 后直接双击启动。首次启动会自动进入 **4 步交互式使用指引**，覆盖核心能力、系统权限一键检测授权、翻译引擎与目标语言选择，以及高频快捷操作速查；也可从首页「使用指引」、菜单栏或顶部菜单随时重开。
 
 ### 本地构建与安装
 

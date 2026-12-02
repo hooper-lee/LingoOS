@@ -1,6 +1,6 @@
 # 🌐 LingoOS — Your Mac, in Your Language
 
-> Native macOS AI translation & cross-app reading assistant — zero third-party runtime dependencies, covering in-page browser translation, document reading & writeback, selection toolbar, inline input translation, screenshot OCR, drag-and-drop file translation, and live bilingual captions
+> Native macOS AI translation & cross-app reading assistant — no Electron or other third-party runtime, covering in-page browser translation, document reading & writeback, selection toolbar, inline input translation, screenshot OCR, drag-and-drop file translation, and live bilingual captions
 
 ![macOS](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple)
 ![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)
@@ -75,13 +75,13 @@
 ### Requirements
 
 - **OS**: macOS 15.0 (Sequoia) or later (Apple Silicon & Intel supported)
-- **Toolchain**: Xcode or Apple Command Line Tools (Swift 6.0+ / SwiftPM, required only when building from source)
+- **Toolchain**: Xcode or Apple Command Line Tools (Swift 6.0+ toolchain, project uses Swift 5 language mode; Xcode 16+ / SwiftPM, required only when building from source)
 
 ### Download Release (Recommended)
 
 1. Download the latest universal package `LingoOS-2.0.1-macOS-universal-*.zip` from [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) (supports both Apple Silicon and Intel Macs).
 2. Unzip and drag `LingoOS.app` into your `/Applications` folder.
-3. Since community builds are ad-hoc signed without Apple notarization, on first launch **Control-click → Open** `LingoOS.app`, or run `xattr -cr /Applications/LingoOS.app` in Terminal before opening normally. First launch automatically opens a **4-step interactive onboarding guide** (re-openable anytime from Home, menu bar, or app menu).
+3. Since community builds are ad-hoc signed without Apple notarization, on first launch **Control-click → Open** `LingoOS.app`, or run `xattr -cr /Applications/LingoOS.app` in Terminal before opening normally. First launch automatically opens a **4-step interactive onboarding guide** covering core capabilities, one-click system permission checks, translation engine and target-language setup, and a quick reference for frequent shortcuts; you can reopen it anytime from Home, the menu bar, or the app menu.
 
 ### Build & Install Locally
 
