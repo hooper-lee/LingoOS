@@ -4,6 +4,7 @@
 
 ![macOS](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple)
 ![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)
+[![Release](https://img.shields.io/github/v/release/hooper-lee/LingoOS?style=flat-square&color=blue)](https://github.com/hooper-lee/LingoOS/releases)
 ![License](https://img.shields.io/badge/License-MIT-2ea44f?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/hooper-lee/LingoOS?style=flat-square&logo=github)](https://github.com/hooper-lee/LingoOS/stargazers)
 
@@ -74,7 +75,13 @@
 ### 环境要求
 
 - **操作系统**：macOS 15.0 (Sequoia) 或更高版本（支持 Apple Silicon 与 Intel Mac）
-- **编译工具**：Xcode 或 Apple Command Line Tools（Swift 6.0+，Xcode 16+ / SwiftPM）
+- **编译工具**：Xcode 或 Apple Command Line Tools（Swift 6.0+，Xcode 16+ / SwiftPM，仅源码编译时需要）
+
+### 直接下载安装包（推荐）
+
+1. 前往 [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) 下载最新的通用安装包 `LingoOS-2.0.0-macOS-universal-*.zip`（同时兼容 Apple Silicon 与 Intel Mac）。
+2. 解压后将 `LingoOS.app` 拖入「应用程序（`/Applications`）」文件夹。
+3. 开源分发包使用临时签名、未经 Apple 公证：首次启动请右键 `LingoOS.app` → 选择「打开」并确认；或在终端执行 `xattr -cr /Applications/LingoOS.app` 后直接双击启动。
 
 ### 本地构建与安装
 

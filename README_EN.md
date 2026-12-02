@@ -4,6 +4,7 @@
 
 ![macOS](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple)
 ![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)
+[![Release](https://img.shields.io/github/v/release/hooper-lee/LingoOS?style=flat-square&color=blue)](https://github.com/hooper-lee/LingoOS/releases)
 ![License](https://img.shields.io/badge/License-MIT-2ea44f?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/hooper-lee/LingoOS?style=flat-square&logo=github)](https://github.com/hooper-lee/LingoOS/stargazers)
 
@@ -74,7 +75,13 @@
 ### Requirements
 
 - **OS**: macOS 15.0 (Sequoia) or later (Apple Silicon & Intel supported)
-- **Toolchain**: Xcode or Apple Command Line Tools (Swift 6.0+ / SwiftPM)
+- **Toolchain**: Xcode or Apple Command Line Tools (Swift 6.0+ / SwiftPM, required only when building from source)
+
+### Download Release (Recommended)
+
+1. Download the latest universal package `LingoOS-2.0.0-macOS-universal-*.zip` from [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) (supports both Apple Silicon and Intel Macs).
+2. Unzip and drag `LingoOS.app` into your `/Applications` folder.
+3. Since community builds are ad-hoc signed without Apple notarization, on first launch **Control-click → Open** `LingoOS.app`, or run `xattr -cr /Applications/LingoOS.app` in Terminal before opening normally.
 
 ### Build & Install Locally
 
