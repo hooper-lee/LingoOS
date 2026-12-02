@@ -26,7 +26,16 @@ final class HotkeyCenter: ObservableObject {
         let token = token(for: id)
         unregister(id: id)
 
-        let names = ["panel": "划词翻译", "selection": "划词兼容入口", "region": "截图翻译", "input": "输入翻译", "inject": "网页翻译", "ocr": "整窗 OCR", "summarize": "总结当前页面"]
+        let names = [
+            "panel": "划词翻译",
+            "region": "截图翻译",
+            "regionOCRCopy": "截图仅提字",
+            "input": "输入翻译",
+            "inject": "网页翻译",
+            "ocr": "整窗 OCR",
+            "summarize": "总结当前页面",
+            "clipboard": "剪贴板历史",
+        ]
         let name = names[id] ?? id
         guard !registeredSpecs.values.contains(spec) else {
             registrationIssues.append("\(name)：\(spec.displayString) 与另一项重复，请修改快捷键。")

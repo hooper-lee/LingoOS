@@ -9,8 +9,13 @@ struct HotkeySpec: Codable, Hashable, Sendable {
     var carbonModifiers: UInt32
 
     static let defaultPanel = HotkeySpec(keyCode: UInt32(kVK_ANSI_T), carbonModifiers: UInt32(optionKey))
+    static let defaultRegion = HotkeySpec(keyCode: UInt32(kVK_ANSI_S), carbonModifiers: UInt32(optionKey))
+    static let defaultRegionExtract = HotkeySpec(keyCode: UInt32(kVK_ANSI_S), carbonModifiers: UInt32(optionKey | shiftKey))
+    static let defaultInput = HotkeySpec(keyCode: UInt32(kVK_Return), carbonModifiers: UInt32(optionKey))
     static let defaultInject = HotkeySpec(keyCode: UInt32(kVK_ANSI_B), carbonModifiers: UInt32(cmdKey | optionKey))
     static let defaultOCR = HotkeySpec(keyCode: UInt32(kVK_ANSI_O), carbonModifiers: UInt32(cmdKey | optionKey | shiftKey))
+    static let defaultSummarize = HotkeySpec(keyCode: UInt32(kVK_ANSI_S), carbonModifiers: UInt32(cmdKey | optionKey))
+    static let defaultClipboard = HotkeySpec(keyCode: UInt32(kVK_ANSI_V), carbonModifiers: UInt32(cmdKey | shiftKey))
 
     func encode() -> String {
         "\(keyCode)|\(carbonModifiers)"
@@ -113,7 +118,25 @@ struct HotkeySpec: Codable, Hashable, Sendable {
         case kVK_F12: return "F12"
         case kVK_Space: return "Space"
         case kVK_Return: return "↩"
+        case kVK_Tab: return "⇥"
+        case kVK_Delete: return "⌫"
+        case kVK_ForwardDelete: return "⌦"
         case kVK_Escape: return "⎋"
+        case kVK_LeftArrow: return "←"
+        case kVK_RightArrow: return "→"
+        case kVK_DownArrow: return "↓"
+        case kVK_UpArrow: return "↑"
+        case kVK_ANSI_Minus: return "-"
+        case kVK_ANSI_Equal: return "="
+        case kVK_ANSI_LeftBracket: return "["
+        case kVK_ANSI_RightBracket: return "]"
+        case kVK_ANSI_Semicolon: return ";"
+        case kVK_ANSI_Quote: return "'"
+        case kVK_ANSI_Comma: return ","
+        case kVK_ANSI_Period: return "."
+        case kVK_ANSI_Slash: return "/"
+        case kVK_ANSI_Backslash: return "\\"
+        case kVK_ANSI_Grave: return "`"
         default: return "key\(keyCode)"
         }
     }

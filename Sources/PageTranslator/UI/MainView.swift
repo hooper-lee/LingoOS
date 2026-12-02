@@ -27,9 +27,9 @@ struct MainView: View {
                     ToolbarItemGroup(placement: .automatic) {
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(settings.localOnly ? Color.green : Color.accentColor)
+                                .fill(Color.accentColor)
                                 .frame(width: 6, height: 6)
-                            Text(settings.localOnly ? "仅本地模式" : settings.providerID.shortName)
+                            Text(activeLLMDisplayName)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -84,7 +84,7 @@ struct MainView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("LingoOS")
                             .font(.subheadline.weight(.semibold))
-                        Text(settings.localOnly ? "本地离线引擎" : settings.providerID.shortName)
+                        Text(activeLLMDisplayName)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -94,6 +94,11 @@ struct MainView: View {
                 .padding(.vertical, 10)
             }
         }
+    }
+
+    private var activeLLMDisplayName: String {
+        let model = settings.openAIModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        return model.isEmpty ? "LLM 未配置" : model
     }
 
     private func sidebarRow(_ pane: AppState.MainPane) -> some View {

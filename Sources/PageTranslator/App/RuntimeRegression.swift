@@ -844,6 +844,81 @@ final class RuntimeTests {
         do { _ = try await OpenAICompatibleProvider().aiAction("解释", text: "Secret", question: nil, config: config); XCTFail("Expected rejection") }
         catch { XCTAssertTrue(error.localizedDescription.contains("仅本地模式")) }
     }
+    @MainActor func testLLMOnlyNoAppleFallback() async {
+        let unconfiguredLLM = ProviderConfig(
+            deepLKey: "", deepLUsesFreeTier: true,
+            openAIBaseURL: "https://api.openai.com/v1", openAIKey: "", openAIModel: "gpt-4o-mini",
+            glossary: "", llmStyle: .faithful, localOnly: false
+        )
+        do {
+            _ = try await TranslateRouter.translate(
+                texts: ["Hello world"],
+                source: nil,
+                target: TargetLanguage(code: "zh-Hans", name: "简体中文", localName: "Chinese (Simplified)"),
+                preferred: .apple,
+                fallbackToApple: true,
+                config: unconfiguredLLM
+            )
+            XCTFail("Expected LLM-only TranslateRouter to fail instead of falling back to Apple")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("LLM"))
+        }
+        XCTAssertEqual(TranslateRouter.compareTargets(selected: [.apple, .deepL, .openAI], config: unconfiguredLLM), [.openAI])
+    }
+    @MainActor func testClipboardHistoryStoreAndHotkeys() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("lingo-clip-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = ClipboardHistoryStore(baseDirectory: tempDir)
+        let first = store.recordText("TBA178484-261120-0001", sourceBundleID: "com.electron.lark", sourceAppName: "Lark")
+        let link = store.recordText("https://github.com/hooper-lee/LingoOS", sourceBundleID: "com.google.Chrome", sourceAppName: "Chrome")
+        XCTAssertNotNil(first)
+        XCTAssertEqual(link?.kind, .link)
+        XCTAssertEqual(store.items.first?.id, link?.id)
+
+        // Duplicate moves item back to top without duplicating count
+        _ = store.recordText("TBA178484-261120-0001")
+        XCTAssertEqual(store.items.count, 2)
+        XCTAssertEqual(store.items.first?.id, first?.id)
+
+        // Synthetic image recording + PNG saved on disk + persistence reload
+        let imgCtx = CGContext(
+            data: nil, width: 40, height: 24, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        imgCtx.setFillColor(NSColor.systemBlue.cgColor)
+        imgCtx.fill(CGRect(x: 0, y: 0, width: 40, height: 24))
+        let png = ScreenshotRenderer.pngData(from: imgCtx.makeImage()!)!
+        let imgItem = store.recordImage(png, sourceBundleID: "com.tencent.xinWeChat", sourceAppName: "WeChat")
+        XCTAssertEqual(imgItem?.kind, .image)
+        XCTAssertNotNil(imgItem.flatMap { store.image(for: $0) })
+
+        // Categories + search + pin surviving clearUnpinned
+        let customCat = store.addCategory(name: "工作链接")
+        XCTAssertNotNil(customCat)
+        if let link, let customCat {
+            store.moveItem(link.id, toCategory: customCat.id)
+            store.togglePin(id: link.id)
+            XCTAssertEqual(store.filteredItems(categoryID: customCat.id, typeFilter: .link, query: "LingoOS").count, 1)
+        }
+        store.clearUnpinned()
+        XCTAssertEqual(store.items.count, 1)
+
+        let reloaded = ClipboardHistoryStore(baseDirectory: tempDir)
+        XCTAssertEqual(reloaded.items.count, 1)
+        XCTAssertEqual(reloaded.categories.count, 3)
+
+        // All 8 customizable HotkeySpec encode/decode round-trip
+        let specs: [HotkeySpec] = [
+            .defaultPanel, .defaultRegion, .defaultRegionExtract, .defaultInput,
+            .defaultInject, .defaultOCR, .defaultSummarize, .defaultClipboard,
+        ]
+        for spec in specs {
+            XCTAssertEqual(HotkeySpec.decode(spec.encode()), spec)
+            XCTAssertFalse(spec.displayString.isEmpty)
+        }
+    }
     @MainActor func testStreamingAssistantProducesIncrementalDeltas() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StreamingFixtureProtocol.self]
@@ -1279,6 +1354,8 @@ enum RuntimeRegression {
                 try tests.testIncompleteTranslationsCannotReportSuccess()
                 try await tests.testCacheDeduplicatesAndSeparatesContext()
                 await tests.testPrivateModeBlocksAI()
+                await tests.testLLMOnlyNoAppleFallback()
+                try tests.testClipboardHistoryStoreAndHotkeys()
                 try await tests.testLLMReturnsExactlyOnce()
                 try await tests.testLLMRecoversDroppedBatchItems()
                 try await tests.testExplanationConversationCarriesImageAndHistory()

@@ -14,7 +14,7 @@ struct OnboardingView: View {
     private let stepTitles = ["认识 LingoOS", "权限准备", "引擎与语言", "快捷操作"]
 
     private var versionString: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.2"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.3"
     }
 
     var body: some View {
@@ -222,9 +222,9 @@ struct OnboardingView: View {
     private var engineStep: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("选择翻译引擎与目标语言")
+                Text("配置目标语言与 LLM 翻译模型")
                     .font(.title3.weight(.semibold))
-                Text("可直接使用本机免费的 Apple 离线翻译，也可接入 DeepL 或任意 OpenAI 兼容 / 本地大模型。")
+                Text("所有翻译统一通过 OpenAI 兼容大模型或本地 Ollama 完成，不使用本地系统兜底。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -246,31 +246,36 @@ struct OnboardingView: View {
                 Divider()
 
                 HStack {
-                    Text("首选翻译引擎")
+                    Text("Base URL")
                         .font(.subheadline.weight(.medium))
-                    Spacer()
-                    Picker("首选翻译引擎", selection: $settings.providerID) {
-                        ForEach(ProviderID.allCases) { provider in
-                            Text(provider.displayName).tag(provider)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 240)
+                        .frame(width: 90, alignment: .leading)
+                    TextField("https://api.openai.com/v1", text: $settings.openAIBaseURL)
+                        .textFieldStyle(.roundedBorder)
                 }
-                .disabled(settings.localOnly)
 
-                Divider()
+                HStack {
+                    Text("模型名称")
+                        .font(.subheadline.weight(.medium))
+                        .frame(width: 90, alignment: .leading)
+                    TextField("gpt-4o-mini", text: $settings.openAIModel)
+                        .textFieldStyle(.roundedBorder)
+                }
 
-                Toggle("仅本地模式（严格使用 Apple 离线翻译，不联网发送文本）", isOn: $settings.localOnly)
-                    .font(.subheadline)
+                HStack {
+                    Text("API Key")
+                        .font(.subheadline.weight(.medium))
+                        .frame(width: 90, alignment: .leading)
+                    SecureField("sk-…（Ollama 等本机接口可留空）", text: $settings.openAIKey)
+                        .textFieldStyle(.roundedBorder)
+                }
             }
             .lingoCard(padding: 14)
 
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("使用 DeepL 或 OpenAI / Ollama / 阿里云等模型？")
+                    Text("检测模型文本 / 视觉能力与术语表？")
                         .font(.subheadline.weight(.semibold))
-                    Text("填写 API Key 或本机 `localhost` 地址后即可解锁多引擎对比、词典精讲与文档总结。")
+                    Text("可随时前往「设置 → 翻译后端」执行能力检测、切换译文风格或配置术语表。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -303,9 +308,9 @@ struct OnboardingView: View {
                 GridItem(.flexible(), spacing: 10)
             ], spacing: 10) {
                 shortcutTile(key: "连按 3 次空格", title: "输入框原地替换", detail: "在微信、邮件或网页输入框写完连敲 3 下空格即替换为译文，⌘Z 可撤销。")
-                shortcutTile(key: "双击 ⌘C", title: "快速查译 / 词典", detail: "在任意应用连续按两次 ⌘C，立即弹出译文卡片，单词自动切换词典视图。")
-                shortcutTile(key: "⌥S / ⌥⇧S", title: "截图 OCR / 纯提字", detail: "⌥S 框选区域图文对照翻译；⌥⇧S 仅识别并自动复制纯文字。")
-                shortcutTile(key: "⌥↩", title: "多语气写作翻译", detail: "把当前输入框草稿按商务、自然或礼貌语气翻译，并显示回译校验。")
+                shortcutTile(key: settings.hotkeyClipboard.displayString, title: "剪贴板历史浮窗", detail: "随时调出最近复制的文字、链接与图片，支持分类搜索、翻译与一键粘贴（可在设置修改快捷键）。")
+                shortcutTile(key: "\(settings.hotkeyRegion.displayString) / \(settings.hotkeyRegionExtract.displayString)", title: "截图工作台 / 纯提字", detail: "支持定屏框选、标注、马赛克、贴图、翻译与二维码识别（可在设置修改快捷键）。")
+                shortcutTile(key: settings.hotkeyInput.displayString, title: "多语气写作翻译", detail: "把当前输入框草稿按商务、自然或礼貌语气翻译，并显示回译校验。")
                 shortcutTile(key: settings.hotkeyInject.displayString, title: "浏览器原位翻译", detail: "免扩展直接在原网页切换译文、双语对照与模糊学习模式。")
                 shortcutTile(key: "拖拽文件到胶囊", title: "一键文件 / 图片翻译", detail: "把 PDF、DOCX、XLSX、PPTX、TXT 或图片拖进桌面胶囊即可开始。")
             }

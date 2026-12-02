@@ -23,6 +23,8 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
     private var idleActionTask: Task<Void, Never>?
     private var deskPoseTask: Task<Void, Never>?
     private var fileDropTask: Task<Void, Never>?
+    private var expandedGlobalMonitor: Any?
+    private var expandedLocalMonitor: Any?
     private var isSnappingDockEdge = false
     @Published private(set) var petWalking = false
     @Published private(set) var petTapSequence = 0
@@ -111,6 +113,7 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
         petWalking = false
         petHovered = false
         stopDeskPose()
+        removeExpandedDismissMonitors()
         panel?.orderOut(nil)
     }
 
@@ -142,7 +145,54 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
     private func observeExpanded() {
         expandedCancellable = AppState.shared.$capsuleExpanded
             .removeDuplicates()
-            .sink { [weak self] _ in DispatchQueue.main.async { self?.syncSize() } }
+            .sink { [weak self] expanded in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.syncSize()
+                    if expanded {
+                        self.installExpandedDismissMonitors()
+                    } else {
+                        self.removeExpandedDismissMonitors()
+                    }
+                }
+            }
+    }
+
+    private func installExpandedDismissMonitors() {
+        removeExpandedDismissMonitors()
+        expandedGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
+            DispatchQueue.main.async {
+                if AppState.shared.capsuleExpanded {
+                    AppState.shared.capsuleExpanded = false
+                }
+            }
+        }
+        expandedLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+            guard let self, AppState.shared.capsuleExpanded else { return event }
+            if event.type == .keyDown {
+                if event.keyCode == 53 {
+                    AppState.shared.capsuleExpanded = false
+                    return nil
+                }
+                return event
+            }
+            let level = event.window?.level.rawValue ?? 0
+            if event.window !== self.panel && level < NSWindow.Level.popUpMenu.rawValue {
+                AppState.shared.capsuleExpanded = false
+            }
+            return event
+        }
+    }
+
+    private func removeExpandedDismissMonitors() {
+        if let monitor = expandedGlobalMonitor {
+            NSEvent.removeMonitor(monitor)
+            expandedGlobalMonitor = nil
+        }
+        if let monitor = expandedLocalMonitor {
+            NSEvent.removeMonitor(monitor)
+            expandedLocalMonitor = nil
+        }
     }
 
     private var expandedCancellable: AnyCancellable?

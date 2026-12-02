@@ -59,12 +59,15 @@ struct HotkeyField: NSViewRepresentable {
 
         override func becomeFirstResponder() -> Bool {
             tracking = true
+            // Pause active Carbon hotkeys while recording so an existing shortcut can be re-assigned.
+            HotkeyCenter.shared.unregisterAll()
             refresh()
             return super.becomeFirstResponder()
         }
 
         override func resignFirstResponder() -> Bool {
             tracking = false
+            AppDelegate.shared?.installHotkeys()
             refresh()
             return super.resignFirstResponder()
         }

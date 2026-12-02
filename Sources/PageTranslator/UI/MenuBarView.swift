@@ -14,7 +14,7 @@ struct MenuBarView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("LingoOS")
                         .font(.headline)
-                    Text(settings.localOnly ? "仅本地模式" : settings.providerID.shortName)
+                    Text(settings.openAIModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "LLM 未配置" : settings.openAIModel)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -57,11 +57,12 @@ struct MenuBarView: View {
 
             VStack(spacing: 2) {
                 row("划词翻译 / 替换", settings.hotkeyPanel.displayString, "cursorarrow") { LingoActions.selection() }
-                row("截图翻译", "⌥S", "viewfinder") { LingoActions.ocr() }
-                row("截图仅提字", "⌥⇧S", "doc.viewfinder") { LingoActions.ocrExtractOnly() }
-                row("输入翻译", "⌥↩", "square.and.pencil") { LingoActions.writing() }
+                row("截图翻译", settings.hotkeyRegion.displayString, "viewfinder") { LingoActions.ocr() }
+                row("截图仅提字", settings.hotkeyRegionExtract.displayString, "doc.viewfinder") { LingoActions.ocrExtractOnly() }
+                row("输入翻译", settings.hotkeyInput.displayString, "square.and.pencil") { LingoActions.writing() }
+                row("剪贴板历史", settings.hotkeyClipboard.displayString, "doc.on.clipboard") { LingoActions.clipboard() }
                 row("翻译当前网页", settings.hotkeyInject.displayString, "globe") { LingoActions.web() }
-                row("翻译当前窗口", "", "macwindow") { LingoActions.inContext { state.run(.panel) } }
+                row("翻译当前窗口", settings.hotkeyOCR.displayString, "macwindow") { LingoActions.inContext { state.run(.panel) } }
                 row("文件翻译", "", "doc.text") { open(.documents) }
                 row("实时字幕", "", "waveform") { open(.live) }
                 row("AI 助手", "", "sparkles") { open(.ai) }

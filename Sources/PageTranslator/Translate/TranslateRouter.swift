@@ -34,19 +34,7 @@ struct TranslateRouter: Sendable {
     }
 
     static func compareTargets(selected: [ProviderID], config: ProviderConfig) -> [ProviderID] {
-        if config.localOnly {
-            return [.apple]
-        }
-        var unique: [ProviderID] = []
-        let sourceList = selected.isEmpty ? ProviderID.allCases : selected
-        for id in sourceList where !unique.contains(id) {
-            unique.append(id)
-        }
-        let configured = unique.filter { provider($0).isConfigured(config) }
-        if !configured.isEmpty {
-            return configured
-        }
-        return provider(.apple).isConfigured(config) ? [.apple] : unique
+        [.openAI]
     }
 
     static func translateSingle(providerID: ProviderID,
@@ -58,17 +46,14 @@ struct TranslateRouter: Sendable {
         if let detected, detected.code == target.code {
             return text
         }
-        if config.localOnly && providerID != .apple {
-            throw TranslateError.notConfigured("仅本地模式已开启，已跳过云端引擎")
-        }
-        let backend = provider(providerID)
+        let backend = provider(.openAI)
         guard backend.isConfigured(config) else {
-            throw TranslateError.notConfigured(backend.displayName)
+            throw TranslateError.notConfigured("LLM 翻译模型（请到「设置 → 翻译后端」填写 Base URL、模型名与 API Key）")
         }
-        let context = [providerID == .openAI ? "openAI-numbered-v3" : providerID.rawValue,
+        let context = ["openAI-numbered-v3",
                        config.openAIBaseURL, config.openAIModel,
                        config.llmStyle.rawValue, config.glossary,
-                       String(config.localOnly)].joined(separator: "\u{1F}")
+                       "false"].joined(separator: "\u{1F}")
         let output = try await TranslationCache.shared.translate(
             texts: [text],
             source: detected?.code,
@@ -92,44 +77,33 @@ struct TranslateRouter: Sendable {
 
         let detected = source ?? LanguageDetector.detect(from: texts)
         if let detected, detected.code == target.code {
-            return Result(texts: texts, providerUsed: preferred, sourceDetected: detected,
+            return Result(texts: texts, providerUsed: .openAI, sourceDetected: detected,
                           notes: ["内容已是\(target.name)，保留原文。"] )
         }
         guard !texts.isEmpty else {
-            return Result(texts: [], providerUsed: preferred, sourceDetected: detected, notes: [])
+            return Result(texts: [], providerUsed: .openAI, sourceDetected: detected, notes: [])
         }
 
-        var order: [ProviderID] = config.localOnly ? [.apple] : [preferred]
-        if !config.localOnly && fallbackToApple && preferred != .apple { order.append(.apple) }
-
-        var failures: [String] = []
-        for (index, id) in order.enumerated() {
-            let backend = provider(id)
-            guard backend.isConfigured(config) else {
-                failures.append("\(backend.displayName)：未配置")
-                continue
-            }
-            do {
-                let context = [id == .openAI ? "openAI-numbered-v3" : id.rawValue, config.openAIBaseURL, config.openAIModel,
-                               config.llmStyle.rawValue, config.glossary, String(config.localOnly)].joined(separator: "\u{1F}")
-                let output = try await TranslationCache.shared.translate(texts: texts, source: detected?.code,
-                    target: target.code, context: context) { missing in
-                    try await backend.translate(missing, source: detected, target: target, config: config)
-                }
-                guard output.count == texts.count else {
-                    failures.append("\(backend.displayName)：返回条数不匹配（\(output.count)/\(texts.count)）")
-                    continue
-                }
-                var notes: [String] = []
-                if index > 0 { notes.append("已从 \(provider(preferred).displayName) 回退到 \(backend.displayName)") }
-                return Result(texts: output, providerUsed: id, sourceDetected: detected, notes: notes)
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                Log.warn("translate via \(id.rawValue) failed: \(error.localizedDescription)")
-                failures.append("\(backend.displayName)：\(error.localizedDescription)")
-            }
+        let backend = provider(.openAI)
+        guard backend.isConfigured(config) else {
+            throw TranslateError.notConfigured("LLM 翻译模型（请到「设置 → 翻译后端」填写 Base URL、模型名与 API Key）")
         }
-        throw TranslateError.allProvidersFailed(failures)
+        do {
+            let context = ["openAI-numbered-v3", config.openAIBaseURL, config.openAIModel,
+                           config.llmStyle.rawValue, config.glossary, "false"].joined(separator: "\u{1F}")
+            let output = try await TranslationCache.shared.translate(texts: texts, source: detected?.code,
+                target: target.code, context: context) { missing in
+                try await backend.translate(missing, source: detected, target: target, config: config)
+            }
+            guard output.count == texts.count else {
+                throw TranslateError.badResponse("\(backend.displayName)：返回条数不匹配（\(output.count)/\(texts.count)）")
+            }
+            return Result(texts: output, providerUsed: .openAI, sourceDetected: detected, notes: [])
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            Log.warn("translate via LLM failed: \(error.localizedDescription)")
+            throw error
+        }
     }
 }

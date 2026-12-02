@@ -48,7 +48,7 @@ final class AppState: ObservableObject {
     @Published private(set) var page: CapturedPage?
     @Published private(set) var translations: [String] = []
     @Published private(set) var sourceDetected: TargetLanguage?
-    @Published private(set) var providerUsed: ProviderID = .apple
+    @Published private(set) var providerUsed: ProviderID = .openAI
     @Published var notes: [String] = []
     @Published var contextError: String?
     @Published private(set) var errorMessage: String?

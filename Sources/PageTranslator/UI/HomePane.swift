@@ -261,6 +261,10 @@ struct HomePane: View {
     static func writing() { inContext { InputComposerController.shared.start() } }
     static func ocr() { inContext { RegionOCRController.shared.start() } }
     static func ocrExtractOnly() { inContext { RegionOCRController.shared.start(mode: .extractOnly) } }
+    static func clipboard() {
+        AppDelegate.shared?.closeMenu()
+        ClipboardHistoryController.shared.toggle()
+    }
     static func global() { inContext { GlobalOverlayController.shared.toggle() } }
     static func web() { inContext { AppState.shared.run(.inject, inCapsule: true) } }
     static func contextualTranslation() {

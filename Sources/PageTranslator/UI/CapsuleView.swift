@@ -97,19 +97,20 @@ struct CapsuleView: View {
                 .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).padding(.top, 9).help(target.contextTitle)
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 action("划词", icon: "character.cursor.ibeam", hint: "打开选区工具条", run: LingoActions.selection)
                 action("输入", icon: "square.and.pencil", hint: "翻译当前输入框的内容", run: LingoActions.writing)
-                action("截图", icon: "viewfinder", hint: "框选屏幕区域并翻译", run: LingoActions.ocr)
+                action("截图", icon: "viewfinder", hint: "框选屏幕区域并标注/翻译", run: LingoActions.ocr)
+                action("剪贴板", icon: "doc.on.clipboard", hint: "打开剪贴板历史", run: LingoActions.clipboard)
                 Divider().frame(height: 18)
                 Button { MainWindowController.shared.show() } label: {
                     Image(systemName: "square.grid.2x2")
                         .font(.system(size: 12, weight: .medium))
                 }
-                .buttonStyle(MacIconButtonStyle(size: 28))
+                .buttonStyle(MacIconButtonStyle(size: 26))
                 .help("打开完整工作台")
                 .accessibilityLabel("打开完整工作台")
-            }.padding(.horizontal, 12).frame(height: 42)
+            }.padding(.horizontal, 10).frame(height: 42)
             Divider().padding(.horizontal, 12)
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
@@ -199,8 +200,11 @@ struct CapsuleView: View {
 
     private func action(_ title: String, icon: String, hint: String, run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Label(title, systemImage: icon).font(.caption)
-                .frame(maxWidth: .infinity).frame(height: 28)
+            HStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 11))
+                Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            .frame(maxWidth: .infinity).frame(height: 28)
         }
         .buttonStyle(MacHoverButtonStyle(cornerRadius: 6))
         .disabled(busy).help(hint)

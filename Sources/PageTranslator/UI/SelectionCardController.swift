@@ -61,6 +61,22 @@ final class SelectionCardController: NSObject, NSWindowDelegate {
         }
     }
 
+    func translateText(_ rawText: String, sourceLabel: String = "剪贴板") {
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= 12_000 else { return }
+        SelectionToolbarController.shared.hide()
+        let snapshot = SelectionSnapshot(
+            text: text,
+            appID: 0,
+            appName: sourceLabel,
+            canWrite: false,
+            writeSession: nil,
+            bounds: nil,
+            targetDescription: sourceLabel
+        )
+        perform(snapshot: snapshot, action: .translate)
+    }
+
     func perform(snapshot: SelectionSnapshot, action: SelectionAction, isHover: Bool = false) {
         guard action != .copy, activeModel?.writing != true else { return }
         guard ![SelectionAction.polish, .replace].contains(action) || snapshot.canWrite else { return }
@@ -287,7 +303,7 @@ final class SelectionCardController: NSObject, NSWindowDelegate {
         let source = settings.sourceLanguage
         let targets = TranslateRouter.compareTargets(selected: settings.compareProviderIDs, config: config)
         let generation = card.generation
-        let primaryID = config.localOnly ? .apple : settings.providerID
+        let primaryID: ProviderID = .openAI
         let primaryDoneText = (card.state == .done && !card.translation.isEmpty) ? card.translation : nil
 
         card.engineComparisons = targets.map { id in

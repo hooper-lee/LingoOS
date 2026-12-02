@@ -66,13 +66,10 @@ private struct GeneralTab: View {
                 .onChange(of: settings.sourceLanguageCode) { _, _ in }
             }
 
-            Section("写作与隐私") {
+            Section("写作与缓存") {
                 Picker("写作目标语言", selection: $settings.writingLanguageCode) {
                     ForEach(TargetLanguage.catalog) { Text($0.name).tag($0.code) }
                 }
-                Toggle("仅本地模式（只使用 Apple 翻译）", isOn: $settings.localOnly)
-                Text("开启后禁止云端翻译与 AI 增强；语言包不可用时直接提示。关闭后按所选引擎处理，失败仅按设置回退 Apple。")
-                    .font(.caption).foregroundStyle(.secondary)
                 Button("清除翻译缓存") { Task { await TranslationCache.shared.clear() } }
             }
             Section("窗口与桌面宠物") {
@@ -200,61 +197,16 @@ private struct LaunchAtLoginToggle: View {
 
 struct BackendTab: View {
     @EnvironmentObject private var settings: AppSettings
-    @State private var deepLStatus: String?
     @State private var llmStatus: String?
     @State private var llmFailed = false
     @State private var testing = false
 
     var body: some View {
         Form {
-            Section("后端") {
-                Picker("首选后端", selection: $settings.providerID) {
-                    ForEach(ProviderID.allCases) { provider in
-                        Text(provider.displayName).tag(provider)
-                    }
-                }
-                Toggle("失败时自动回退到 Apple 离线翻译", isOn: $settings.fallbackToApple)
-            }
-
-            Section("多引擎并行对比") {
-                Toggle("划词翻译时自动展开多引擎对比", isOn: $settings.multiEngineCompareEnabled)
-                HStack(spacing: 16) {
-                    ForEach(ProviderID.allCases) { provider in
-                        Toggle(provider.shortName, isOn: Binding(
-                            get: { settings.compareProviderIDs.contains(provider) },
-                            set: { included in
-                                var list = settings.compareProviderIDs
-                                if included {
-                                    if !list.contains(provider) { list.append(provider) }
-                                } else {
-                                    list.removeAll { $0 == provider }
-                                }
-                                settings.compareProviderIDs = list
-                            }
-                        ))
-                        .toggleStyle(.checkbox)
-                    }
-                }
-                Text("可在划词卡片底部随时点击「多引擎对比」查看各引擎并发译文，未开启自动展开时按需对比。")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section("Apple 翻译（离线 / 免费）") {
-                Text("需要 macOS 15+，并在「系统设置 → 通用 → 语言与地区 → 翻译语言」中下载对应语言包。无需任何 API Key。")
+            Section("翻译引擎（仅使用 LLM）") {
+                Text("所有翻译、总结与 AI 助手均仅调用下方配置的大语言模型，不支持本地/离线兜底。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            }
-
-            Section("DeepL") {
-                SecureField("API Key", text: $settings.deepLKey, prompt: Text("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx"))
-                Toggle("使用免费版端点 (api-free.deepl.com)", isOn: $settings.deepLUsesFreeTier)
-                HStack {
-                    Button(testing ? "测试中…" : "测试连接") { testDeepL() }
-                        .disabled(settings.deepLKey.isEmpty || testing)
-                    if let deepLStatus {
-                        Text(deepLStatus).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
             }
 
             Section("LLM（OpenAI 兼容：OpenAI / DeepSeek / Qwen / Kimi / Ollama…）") {
@@ -312,18 +264,6 @@ struct BackendTab: View {
             }
         }
         .formStyle(.grouped)
-    }
-
-    private func testDeepL() {
-        testing = true
-        deepLStatus = nil
-        let key = settings.deepLKey
-        let free = settings.deepLUsesFreeTier
-        Task {
-            do { deepLStatus = try await DeepLProvider.verify(key: key, freeTier: free) }
-            catch { deepLStatus = error.localizedDescription }
-            testing = false
-        }
     }
 
     private func testLLM() {
@@ -425,43 +365,47 @@ private struct HotkeyTab: View {
 
     var body: some View {
         Form {
-            Section("固定入口") {
-                LabeledContent("截图翻译", value: "⌥S")
-                LabeledContent("截图仅提字（纯 OCR）", value: "⌥⇧S")
-                LabeledContent("输入翻译", value: "⌥Enter")
-                LabeledContent("输入框原地翻译", value: "连按 3 次空格")
-                LabeledContent("快捷翻译剪贴板", value: "连按两次 ⌘C")
-                LabeledContent("总结当前页面", value: "⌥⌘S")
-                LabeledContent("打开完整工作台（应用内）", value: "⌘0")
-                Text("单击菜单栏图标打开快捷操作；右键打开完整工作台。自定义快捷键请避开以上组合。")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if !hotkeys.registrationIssues.isEmpty {
-                Section("需要调整") {
-                    ForEach(hotkeys.registrationIssues, id: \.self) { Text($0).foregroundStyle(.orange) }
-                }
-            }
-            Section("全局快捷键") {
+            Section("全局快捷键（点击右侧按键框即可更换）") {
                 row("划词翻译 / 原地替换", spec: $settings.hotkeyPanel)
+                row("截图翻译 / 截图工作台", spec: $settings.hotkeyRegion)
+                row("截图仅提字（纯 OCR）", spec: $settings.hotkeyRegionExtract)
+                row("输入翻译", spec: $settings.hotkeyInput)
                 row("网页就地双语对照", spec: $settings.hotkeyInject)
                 row("OCR 翻译当前窗口", spec: $settings.hotkeyOCR)
-                Button("恢复默认") {
-                    settings.hotkeyPanel = .defaultPanel
-                    settings.hotkeyInject = .defaultInject
-                    settings.hotkeyOCR = .defaultOCR
+                row("总结当前页面", spec: $settings.hotkeySummarize)
+                row("剪贴板历史", spec: $settings.hotkeyClipboard)
+                Button("恢复全部默认") {
+                    settings.resetHotkeysToDefault()
                     AppDelegate.shared?.installHotkeys()
                 }
             }
+            if !hotkeys.registrationIssues.isEmpty {
+                Section("需要调整（冲突或已被占用）") {
+                    ForEach(hotkeys.registrationIssues, id: \.self) { Text($0).foregroundStyle(.orange) }
+                }
+            }
+            Section("快捷手势与内置入口") {
+                LabeledContent("输入框原地翻译", value: "连按 3 次空格")
+                LabeledContent("快捷翻译剪贴板", value: "连按两次 ⌘C")
+                LabeledContent("打开完整工作台（应用内）", value: "⌘0")
+                Text("单击菜单栏图标打开快捷操作；右键打开完整工作台。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section {
-                Text("点击输入框后按下新的组合键即可修改，必须包含 ⌘/⌥/⇧/⌃ 中至少一个修饰键。修改后立即生效。")
+                Text("点击快捷键框后按下新的组合键即可修改（必须包含 ⌘ / ⌥ / ⇧ / ⌃ 至少一个修饰键，按 Esc 取消录制），修改后立即生效。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
         .onChange(of: settings.hotkeyPanel) { _, _ in AppDelegate.shared?.installHotkeys() }
+        .onChange(of: settings.hotkeyRegion) { _, _ in AppDelegate.shared?.installHotkeys() }
+        .onChange(of: settings.hotkeyRegionExtract) { _, _ in AppDelegate.shared?.installHotkeys() }
+        .onChange(of: settings.hotkeyInput) { _, _ in AppDelegate.shared?.installHotkeys() }
         .onChange(of: settings.hotkeyInject) { _, _ in AppDelegate.shared?.installHotkeys() }
         .onChange(of: settings.hotkeyOCR) { _, _ in AppDelegate.shared?.installHotkeys() }
+        .onChange(of: settings.hotkeySummarize) { _, _ in AppDelegate.shared?.installHotkeys() }
+        .onChange(of: settings.hotkeyClipboard) { _, _ in AppDelegate.shared?.installHotkeys() }
     }
 
     private func row(_ title: String, spec: Binding<HotkeySpec>) -> some View {

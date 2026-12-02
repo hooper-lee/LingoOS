@@ -99,8 +99,13 @@ final class AppSettings: ObservableObject {
         static let panelOpacity = "pt.panelOpacity"
         static let injectStyle = "pt.injectStyle"
         static let hotkeyPanel = "pt.hotkeyPanel"
+        static let hotkeyRegion = "pt.hotkeyRegion"
+        static let hotkeyRegionExtract = "pt.hotkeyRegionExtract"
+        static let hotkeyInput = "pt.hotkeyInput"
         static let hotkeyInject = "pt.hotkeyInject"
         static let hotkeyOCR = "pt.hotkeyOCR"
+        static let hotkeySummarize = "pt.hotkeySummarize"
+        static let hotkeyClipboard = "pt.hotkeyClipboard"
         static let glossary = "pt.llmGlossary"
         static let llmStyle = "pt.llmStyle"
         static let llmNoThink = "pt.llmNoThink"
@@ -134,7 +139,7 @@ final class AppSettings: ObservableObject {
     @Published var multiEngineCompareEnabled: Bool = false {
         didSet { d.set(multiEngineCompareEnabled, forKey: Key.multiEngineCompare) }
     }
-    @Published var compareProviderIDs: [ProviderID] = [.apple, .deepL, .openAI] {
+    @Published var compareProviderIDs: [ProviderID] = [.openAI] {
         didSet { d.set(compareProviderIDs.map(\.rawValue), forKey: Key.compareProviders) }
     }
     @Published var ocrSmartUnwrap: Bool = true {
@@ -151,7 +156,7 @@ final class AppSettings: ObservableObject {
     @Published var writingLanguageCode: String = UserDefaults.standard.string(forKey: "lingo.writingLanguage") ?? "en" {
         didSet { d.set(writingLanguageCode, forKey: "lingo.writingLanguage") }
     }
-    @Published var localOnly: Bool = UserDefaults.standard.bool(forKey: "lingo.localOnly") {
+    @Published var localOnly: Bool = false {
         didSet { d.set(localOnly, forKey: "lingo.localOnly") }
     }
     // MARK: - Language
@@ -165,10 +170,10 @@ final class AppSettings: ObservableObject {
 
     // MARK: - Backend
 
-    @Published var providerID: ProviderID = .apple {
+    @Published var providerID: ProviderID = .openAI {
         didSet { d.set(providerID.rawValue, forKey: Key.provider) }
     }
-    @Published var fallbackToApple: Bool = true {
+    @Published var fallbackToApple: Bool = false {
         didSet { d.set(fallbackToApple, forKey: Key.fallbackToApple) }
     }
 
@@ -223,8 +228,24 @@ final class AppSettings: ObservableObject {
     // MARK: - Hotkeys
 
     @Published var hotkeyPanel: HotkeySpec = .defaultPanel { didSet { d.set(hotkeyPanel.encode(), forKey: Key.hotkeyPanel) } }
+    @Published var hotkeyRegion: HotkeySpec = .defaultRegion { didSet { d.set(hotkeyRegion.encode(), forKey: Key.hotkeyRegion) } }
+    @Published var hotkeyRegionExtract: HotkeySpec = .defaultRegionExtract { didSet { d.set(hotkeyRegionExtract.encode(), forKey: Key.hotkeyRegionExtract) } }
+    @Published var hotkeyInput: HotkeySpec = .defaultInput { didSet { d.set(hotkeyInput.encode(), forKey: Key.hotkeyInput) } }
     @Published var hotkeyInject: HotkeySpec = .defaultInject { didSet { d.set(hotkeyInject.encode(), forKey: Key.hotkeyInject) } }
     @Published var hotkeyOCR: HotkeySpec = .defaultOCR { didSet { d.set(hotkeyOCR.encode(), forKey: Key.hotkeyOCR) } }
+    @Published var hotkeySummarize: HotkeySpec = .defaultSummarize { didSet { d.set(hotkeySummarize.encode(), forKey: Key.hotkeySummarize) } }
+    @Published var hotkeyClipboard: HotkeySpec = .defaultClipboard { didSet { d.set(hotkeyClipboard.encode(), forKey: Key.hotkeyClipboard) } }
+
+    func resetHotkeysToDefault() {
+        hotkeyPanel = .defaultPanel
+        hotkeyRegion = .defaultRegion
+        hotkeyRegionExtract = .defaultRegionExtract
+        hotkeyInput = .defaultInput
+        hotkeyInject = .defaultInject
+        hotkeyOCR = .defaultOCR
+        hotkeySummarize = .defaultSummarize
+        hotkeyClipboard = .defaultClipboard
+    }
 
     // MARK: - Init
 
@@ -238,8 +259,11 @@ final class AppSettings: ObservableObject {
 
         targetLanguageCode = d.string(forKey: Key.targetLanguage) ?? "zh-Hans"
         sourceLanguageCode = d.string(forKey: Key.sourceLanguage) ?? "auto"
-        providerID = (d.string(forKey: Key.provider)).flatMap(ProviderID.init(rawValue:)) ?? .apple
-        if d.object(forKey: Key.fallbackToApple) != nil { fallbackToApple = d.bool(forKey: Key.fallbackToApple) }
+        // Translation is strictly LLM-only with no local/Apple fallback.
+        providerID = .openAI
+        fallbackToApple = false
+        localOnly = false
+        compareProviderIDs = [.openAI]
         deepLKey = d.string(forKey: Key.deepLKey) ?? ""
         deepLUsesFreeTier = (d.object(forKey: Key.deepLFree) as? Bool) ?? true
         openAIBaseURL = d.string(forKey: Key.openAIBaseURL) ?? "https://api.openai.com/v1"
@@ -272,17 +296,19 @@ final class AppSettings: ObservableObject {
             injectStyle = .replace
         }
         hotkeyPanel = (d.string(forKey: Key.hotkeyPanel)).flatMap(HotkeySpec.decode) ?? .defaultPanel
+        hotkeyRegion = (d.string(forKey: Key.hotkeyRegion)).flatMap(HotkeySpec.decode) ?? .defaultRegion
+        hotkeyRegionExtract = (d.string(forKey: Key.hotkeyRegionExtract)).flatMap(HotkeySpec.decode) ?? .defaultRegionExtract
+        hotkeyInput = (d.string(forKey: Key.hotkeyInput)).flatMap(HotkeySpec.decode) ?? .defaultInput
         hotkeyInject = (d.string(forKey: Key.hotkeyInject)).flatMap(HotkeySpec.decode) ?? .defaultInject
         hotkeyOCR = (d.string(forKey: Key.hotkeyOCR)).flatMap(HotkeySpec.decode) ?? .defaultOCR
+        hotkeySummarize = (d.string(forKey: Key.hotkeySummarize)).flatMap(HotkeySpec.decode) ?? .defaultSummarize
+        hotkeyClipboard = (d.string(forKey: Key.hotkeyClipboard)).flatMap(HotkeySpec.decode) ?? .defaultClipboard
 
         if d.object(forKey: Key.tripleSpaceTranslate) != nil { tripleSpaceTranslateEnabled = d.bool(forKey: Key.tripleSpaceTranslate) }
         if d.object(forKey: Key.doubleCmdCTranslate) != nil { doubleCmdCTranslateEnabled = d.bool(forKey: Key.doubleCmdCTranslate) }
         if d.object(forKey: Key.inputBackTranslation) != nil { inputBackTranslationEnabled = d.bool(forKey: Key.inputBackTranslation) }
         if d.object(forKey: Key.autoDictionaryMode) != nil { autoDictionaryMode = d.bool(forKey: Key.autoDictionaryMode) }
         if d.object(forKey: Key.multiEngineCompare) != nil { multiEngineCompareEnabled = d.bool(forKey: Key.multiEngineCompare) }
-        if let rawProviders = d.stringArray(forKey: Key.compareProviders) {
-            compareProviderIDs = rawProviders.compactMap(ProviderID.init(rawValue:))
-        }
         if d.object(forKey: Key.ocrSmartUnwrap) != nil { ocrSmartUnwrap = d.bool(forKey: Key.ocrSmartUnwrap) }
         if let actionData = d.data(forKey: Key.customSelectionActions),
            let decoded = try? JSONDecoder().decode([CustomSelectionAction].self, from: actionData) {

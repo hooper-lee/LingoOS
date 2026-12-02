@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         CapsuleController.shared.install()
         SelectionToolbarController.shared.install()
         QuickTriggerMonitor.shared.install()
+        ClipboardHistoryStore.shared.startMonitoring()
 
         MainWindowController.shared.show(pane: .home)
         if !AppSettings.shared.hasCompletedOnboarding {
@@ -51,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         HotkeyCenter.shared.unregisterAll()
         SelectionToolbarController.shared.stop()
         QuickTriggerMonitor.shared.stop()
+        ClipboardHistoryStore.shared.stopMonitoring()
     }
 
     /// The capsule and the main window are both optional surfaces; never quit when they close.
@@ -215,26 +217,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let center = HotkeyCenter.shared
         center.unregisterAll()
 
-        // Reading hotkey only captures selected text; page capture has its own entry.
         let ok1 = center.register(settings.hotkeyPanel, id: "panel") {
             MainActor.assumeIsolated { SelectionCardController.shared.showForSelection() }
         }
-        // ⌥S: region OCR
-        let okRegion = center.register(HotkeySpec(keyCode: UInt32(kVK_ANSI_S),
-                                                  carbonModifiers: UInt32(optionKey)),
-                                       id: "region") {
+        let okRegion = center.register(settings.hotkeyRegion, id: "region") {
             MainActor.assumeIsolated { RegionOCRController.shared.start() }
         }
-        // ⌥⇧S: region pure OCR extract & copy
-        let okRegionExtract = center.register(HotkeySpec(keyCode: UInt32(kVK_ANSI_S),
-                                                         carbonModifiers: UInt32(optionKey | shiftKey)),
-                                              id: "regionOCRCopy") {
+        let okRegionExtract = center.register(settings.hotkeyRegionExtract, id: "regionOCRCopy") {
             MainActor.assumeIsolated { RegionOCRController.shared.start(mode: .extractOnly) }
         }
-        // ⌥Enter: writing mode in the focused input box
-        let okInput = center.register(HotkeySpec(keyCode: UInt32(kVK_Return),
-                                                 carbonModifiers: UInt32(optionKey)),
-                                      id: "input") {
+        let okInput = center.register(settings.hotkeyInput, id: "input") {
             MainActor.assumeIsolated { InputComposerController.shared.start() }
         }
         let ok2 = center.register(settings.hotkeyInject, id: "inject") {
@@ -243,17 +235,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let ok3 = center.register(settings.hotkeyOCR, id: "ocr") {
             MainActor.assumeIsolated { AppState.shared.run(.panelOCR) }
         }
-        let ok4 = center.register(HotkeySpec(keyCode: UInt32(kVK_ANSI_S),
-                                             carbonModifiers: UInt32(cmdKey | optionKey)),
-                                  id: "summarize") {
+        let ok4 = center.register(settings.hotkeySummarize, id: "summarize") {
             MainActor.assumeIsolated { AppState.shared.run(.summarize, inCapsule: true) }
         }
-        if ![settings.hotkeyPanel, settings.hotkeyInject, settings.hotkeyOCR].contains(.defaultPanel) {
-            _ = center.register(.defaultPanel, id: "selection") {
-                MainActor.assumeIsolated { SelectionCardController.shared.showForSelection() }
-            }
+        let okClip = center.register(settings.hotkeyClipboard, id: "clipboard") {
+            MainActor.assumeIsolated { ClipboardHistoryController.shared.toggle() }
         }
-        Log.info("hotkeys installed: panel=\(ok1) inject=\(ok2) ocr=\(ok3) summarize=\(ok4) region=\(okRegion) regionExtract=\(okRegionExtract) input=\(okInput)")
+        Log.info("hotkeys installed: panel=\(ok1) inject=\(ok2) ocr=\(ok3) summarize=\(ok4) region=\(okRegion) regionExtract=\(okRegionExtract) input=\(okInput) clipboard=\(okClip)")
     }
 
     private func observeSettings() {
