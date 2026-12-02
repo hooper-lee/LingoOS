@@ -96,11 +96,6 @@ final class AppSettings: ObservableObject {
         static let petVoice = "pt.petVoice"
         static let petPersona = "pt.petPersona"
         static let petChatterDelay = "pt.petChatterDelay"
-        static let qwenRealtimeURL = "pt.qwenRealtimeURL"
-        static let qwenRealtimeAPIKey = "pt.qwenRealtimeAPIKey"
-        static let qwenRealtimeModel = "pt.qwenRealtimeModel"
-        static let qwenRealtimeVoice = "pt.qwenRealtimeVoice"
-        static let qwenRealtimeInstructions = "pt.qwenRealtimeInstructions"
         static let panelOpacity = "pt.panelOpacity"
         static let injectStyle = "pt.injectStyle"
         static let hotkeyPanel = "pt.hotkeyPanel"
@@ -218,21 +213,6 @@ final class AppSettings: ObservableObject {
     @Published var petChatterDelayMinutes: Double = 10 {
         didSet { d.set(petChatterDelayMinutes, forKey: Key.petChatterDelay) }
     }
-    @Published var qwenRealtimeURL: String = "wss://dashscope.aliyuncs.com/api-ws/v1/realtime" {
-        didSet { d.set(qwenRealtimeURL, forKey: Key.qwenRealtimeURL) }
-    }
-    @Published var qwenRealtimeAPIKey: String = "" {
-        didSet { d.set(qwenRealtimeAPIKey, forKey: Key.qwenRealtimeAPIKey) }
-    }
-    @Published var qwenRealtimeModel: String = "qwen-audio-3.0-realtime-plus" {
-        didSet { d.set(qwenRealtimeModel, forKey: Key.qwenRealtimeModel) }
-    }
-    @Published var qwenRealtimeVoice: String = "longanqian" {
-        didSet { d.set(qwenRealtimeVoice, forKey: Key.qwenRealtimeVoice) }
-    }
-    @Published var qwenRealtimeInstructions: String = "" {
-        didSet { d.set(qwenRealtimeInstructions, forKey: Key.qwenRealtimeInstructions) }
-    }
     @Published var panelOpacity: Double = 1.0 { didSet { d.set(panelOpacity, forKey: Key.panelOpacity) } }
     /// In-page translation defaults to in-place replacement so the page's own layout is
     /// preserved (the user's requirement); blockquote/inline remain opt-in.
@@ -247,6 +227,11 @@ final class AppSettings: ObservableObject {
     // MARK: - Init
 
     private init() {
+        // Remove retired voice-chat preferences, including its dedicated API key.
+        for key in ["pt.qwenRealtimeURL", "pt.qwenRealtimeAPIKey", "pt.qwenRealtimeModel",
+                    "pt.qwenRealtimeVoice", "pt.qwenRealtimeInstructions"] {
+            d.removeObject(forKey: key)
+        }
         d.register(defaults: [Key.deepLFree: true])
 
         targetLanguageCode = d.string(forKey: Key.targetLanguage) ?? "zh-Hans"
@@ -275,11 +260,6 @@ final class AppSettings: ObservableObject {
         if d.object(forKey: Key.petChatterDelay) != nil {
             petChatterDelayMinutes = max(1, min(60, d.double(forKey: Key.petChatterDelay)))
         }
-        qwenRealtimeURL = d.string(forKey: Key.qwenRealtimeURL) ?? "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"
-        qwenRealtimeAPIKey = d.string(forKey: Key.qwenRealtimeAPIKey) ?? ""
-        qwenRealtimeModel = d.string(forKey: Key.qwenRealtimeModel) ?? "qwen-audio-3.0-realtime-plus"
-        qwenRealtimeVoice = d.string(forKey: Key.qwenRealtimeVoice) ?? "longanqian"
-        qwenRealtimeInstructions = d.string(forKey: Key.qwenRealtimeInstructions) ?? ""
 
         panelOpacity = d.object(forKey: Key.panelOpacity) as? Double ?? 1.0
         injectStyle = (d.string(forKey: Key.injectStyle)).flatMap(InjectStyle.init(rawValue:)) ?? .replace

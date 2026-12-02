@@ -7,7 +7,6 @@ enum EdgeDockZone: Equatable {
     case none
     case body
     case translate
-    case voice
     case expand
 }
 
@@ -39,7 +38,7 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
 
     private static let originKey = "pt.capsuleOrigin"
     static let compactSize = NSSize(width: 260, height: 120)
-    static let pillSize = NSSize(width: 62, height: 204)
+    static let pillSize = NSSize(width: 62, height: 160)
     static let pillTabWidth: CGFloat = 50
     static var pillShadowGutter: CGFloat { pillSize.width - pillTabWidth }
     static let expandedSize = NSSize(width: 368, height: 330)
@@ -49,8 +48,7 @@ final class CapsuleController: NSObject, NSWindowDelegate, ObservableObject {
               localPoint.y >= 0, localPoint.y <= pillSize.height else { return .none }
         let cx: CGFloat = pillTabWidth / 2 + (dockEdge == .trailing ? 2 : -2)
         if hypot(localPoint.x - cx, localPoint.y - 66) <= 18 { return .translate }
-        if hypot(localPoint.x - cx, localPoint.y - 110) <= 18 { return .voice }
-        if hypot(localPoint.x - cx, localPoint.y - 151) <= 16 { return .expand }
+        if hypot(localPoint.x - cx, localPoint.y - 107) <= 16 { return .expand }
         return .body
     }
 
@@ -778,9 +776,6 @@ private final class LingoPetPanel: NSPanel {
         switch zone {
         case .translate:
             LingoActions.contextualTranslation()
-        case .voice:
-            PetVoiceSpeaker.shared.stop()
-            RealtimeVoiceController.shared.toggle()
         case .expand:
             CapsuleController.shared.expandFromPet()
         case .body, .none:

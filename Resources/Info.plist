@@ -33,7 +33,7 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2025 hooper</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>LingoOS 在你开启实时字幕或外星人实时对话时使用麦克风。</string>
+	<string>LingoOS 在你开启麦克风实时字幕时使用麦克风。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>LingoOS 将语音识别为文字并显示双语字幕。</string>
 	<key>NSPrincipalClass</key>

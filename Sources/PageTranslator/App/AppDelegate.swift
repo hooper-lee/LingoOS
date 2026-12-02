@@ -40,7 +40,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        RealtimeVoiceController.shared.stop()
         HotkeyCenter.shared.unregisterAll()
         SelectionToolbarController.shared.stop()
         QuickTriggerMonitor.shared.stop()

@@ -11,7 +11,6 @@ struct CapsuleView: View {
     @ObservedObject private var target = TargetMonitor.shared
     @ObservedObject private var reader = OfficeReadingController.shared
     @ObservedObject private var capsule = CapsuleController.shared
-    @ObservedObject private var realtime = RealtimeVoiceController.shared
 
     private var busy: Bool { quick.busy || state.busy }
     private var status: String { state.busy ? state.capsuleStatusText : quick.title }
@@ -79,18 +78,6 @@ struct CapsuleView: View {
                               run: LingoActions.contextualTranslation)
                 primaryAction("总结", hint: target.summaryTitle, run: LingoActions.contextualSummary)
                 Button {
-                    PetVoiceSpeaker.shared.stop()
-                    realtime.toggle()
-                } label: {
-                    Image(systemName: realtime.isActive ? "stop.fill" : "mic.fill")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(realtime.isActive ? Color.white : LingoTheme.accent)
-                        .frame(width: 24, height: 24)
-                        .background(realtime.isActive ? Color.red : LingoTheme.accent.opacity(0.10), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help(realtime.actionTitle)
-                Button {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                         state.capsuleExpanded = false
                     }
@@ -150,42 +137,14 @@ struct CapsuleView: View {
                     .disabled(busy)
                 }
                 ScrollView {
-                    if realtime.hasActivity {
-                        VStack(alignment: .leading, spacing: 7) {
-                            HStack(spacing: 6) {
-                                Image(systemName: realtime.isActive ? "waveform" : "bubble.left.and.bubble.right")
-                                    .foregroundStyle(realtime.errorMessage == nil ? Color.accentColor : Color.orange)
-                                Text(realtime.statusTitle).font(.caption.weight(.semibold))
-                            }
-                            ForEach(realtime.messages.suffix(4)) { message in
-                                Text((message.role == .user ? "你：" : "Lingo：") + message.text)
-                                    .font(.caption)
-                                    .foregroundStyle(message.role == .user ? .secondary : .primary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            if !realtime.userTranscript.isEmpty {
-                                Text("你：" + realtime.userTranscript).font(.caption).foregroundStyle(.secondary)
-                            }
-                            if !realtime.assistantTranscript.isEmpty {
-                                Text("Lingo：" + realtime.assistantTranscript).font(.caption)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        Text(quick.result.isEmpty ? quick.detail : quick.result)
-                            .font(.callout)
-                            .foregroundStyle(quick.phase == .failed ? .orange : .primary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    Text(quick.result.isEmpty ? quick.detail : quick.result)
+                        .font(.callout)
+                        .foregroundStyle(quick.phase == .failed ? .orange : .primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(minHeight: 56, maxHeight: .infinity)
                 HStack {
-                    if realtime.hasActivity {
-                        Button(realtime.actionTitle) { realtime.toggle() }
-                        if !realtime.isActive { Button("清空") { realtime.clearConversation() } }
-                        if realtime.errorMessage != nil {
-                            Button("打开语音设置") { MainWindowController.shared.show(pane: .settings) }
-                        }
-                    } else if !quick.result.isEmpty {
+                    if !quick.result.isEmpty {
                         CopyActionButton(title: "复制结果", style: .hoverChip, font: .caption) {
                             quick.result
                         }
@@ -317,7 +276,6 @@ private struct EdgeDockBorderPath: Shape {
 private struct EdgeDockInteractionHandle: NSViewRepresentable {
     var dockEdge: CapsuleDockEdge
     var translateTooltip: String
-    var voiceTooltip: String
     var expandTooltip: String
     var bodyTooltip: String
     var onHoverZone: (EdgeDockZone) -> Void
@@ -337,7 +295,6 @@ private struct EdgeDockInteractionHandle: NSViewRepresentable {
         let edgeChanged = view.dockEdge != dockEdge
         view.dockEdge = dockEdge
         view.translateTooltip = translateTooltip
-        view.voiceTooltip = voiceTooltip
         view.expandTooltip = expandTooltip
         view.bodyTooltip = bodyTooltip
         view.onHoverZone = onHoverZone
@@ -355,7 +312,6 @@ private final class EdgeDockInteractionView: NSView {
 
     var dockEdge: CapsuleDockEdge = .trailing
     var translateTooltip = ""
-    var voiceTooltip = ""
     var expandTooltip = ""
     var bodyTooltip = ""
     var onHoverZone: (EdgeDockZone) -> Void = { _ in }
@@ -423,7 +379,6 @@ private final class EdgeDockInteractionView: NSView {
         case .none: return nil
         case .body: return bodyTooltip
         case .translate: return translateTooltip
-        case .voice: return voiceTooltip
         case .expand: return expandTooltip
         }
     }
@@ -439,7 +394,7 @@ private final class EdgeDockInteractionView: NSView {
         switch zone {
         case .body:
             NSCursor.openHand.set()
-        case .translate, .voice, .expand:
+        case .translate, .expand:
             NSCursor.pointingHand.set()
         case .none:
             NSCursor.arrow.set()
@@ -466,7 +421,6 @@ private final class EdgeDockInteractionView: NSView {
 
 private struct CapsulePillCompact: View {
     @ObservedObject private var settings = AppSettings.shared
-    @ObservedObject private var realtime = RealtimeVoiceController.shared
     @ObservedObject private var target = TargetMonitor.shared
     @ObservedObject private var capsule = CapsuleController.shared
     let appName: String
@@ -571,31 +525,6 @@ private struct CapsulePillCompact: View {
                     .frame(height: 44)
 
                     ZStack {
-                        let voiceHovered = hoverZone == .voice
-                        Circle()
-                            .fill(
-                                realtime.isActive
-                                    ? LinearGradient(colors: [Color.red, Color(red: 0.85, green: 0.18, blue: 0.22)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                                    : LinearGradient(colors: [Color(red: 0.56, green: 0.34, blue: 0.98), Color(red: 0.42, green: 0.24, blue: 0.92)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                            )
-                            .frame(width: 34, height: 34)
-                            .overlay {
-                                Image(systemName: realtime.isActive ? "stop.fill" : "mic.fill")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                    .foregroundStyle(.white)
-                            }
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(Color.white.opacity(voiceHovered ? 0.55 : 0), lineWidth: 1.5)
-                            )
-                            .shadow(color: (realtime.isActive ? Color.red : Color(red: 0.48, green: 0.28, blue: 0.95)).opacity(voiceHovered ? 0.46 : 0.22), radius: voiceHovered ? 5 : 4, y: 1.5)
-                            .scaleEffect(voiceHovered ? 1.08 : 1.0)
-                            .offset(x: iconOffsetX)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-
-                    ZStack {
                         let expandHovered = hoverZone == .expand
                         Circle()
                             .fill(expandHovered ? Color.primary.opacity(0.12) : Color.clear)
@@ -669,7 +598,6 @@ private struct CapsulePillCompact: View {
             EdgeDockInteractionHandle(
                 dockEdge: dockEdge,
                 translateTooltip: "\(target.translateTitle)（\(contextName.isEmpty ? "当前窗口" : contextName)）· 支持拖入文件翻译",
-                voiceTooltip: "\(realtime.actionTitle) · 空白处可拖动贴边",
                 expandTooltip: "展开 LingoOS 快捷面板（总结、划词、输入、截图）",
                 bodyTooltip: "按住拖动可吸附屏幕左/右侧 · 也可直接拖入文档/图片翻译",
                 onHoverZone: { zone in
@@ -692,14 +620,13 @@ private struct CapsulePillCompact: View {
             }
         }
         .frame(width: CapsuleController.pillSize.width, height: CapsuleController.pillSize.height)
-        .opacity(hoverZone != .none || isDropTargeted || busy || realtime.isActive ? 1.0 : 0.94)
+        .opacity(hoverZone != .none || isDropTargeted || busy ? 1.0 : 0.94)
     }
 }
 
 private struct AlienPetCompact: View {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var capsule = CapsuleController.shared
-    @ObservedObject private var realtime = RealtimeVoiceController.shared
     let appName: String
     let contextTitle: String
     let busy: Bool
@@ -825,7 +752,6 @@ private struct AlienPetCompact: View {
         .onChange(of: capsule.petTapSequence) { _, _ in
             markInteraction()
             react()
-            guard !realtime.isActive else { return }
             let line = settings.petPersona.response(appName: appName, index: responseIndex)
             responseIndex += 1
             showSpeech(line, speakAloud: true)
@@ -839,7 +765,6 @@ private struct AlienPetCompact: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 guard !Task.isCancelled, settings.petChatter, !busy, !walking,
-                      !realtime.isActive,
                       Date().timeIntervalSince(lastInteraction) >= settings.petChatterDelayMinutes * 60 else { continue }
                 let persona = settings.petPersona
                 let line = persona.chatter(appName: appName, index: chatterIndex)
@@ -871,42 +796,27 @@ private struct AlienPetCompact: View {
                 .fill(.regularMaterial)
                 .shadow(color: .black.opacity(0.16), radius: 8, y: 3)
             PetSpeechBubbleShape()
-                .strokeBorder(statusColor.opacity(bubbleSpeaking ? 0.48 : 0.22), lineWidth: 1)
+                .strokeBorder(statusColor.opacity(speaking ? 0.48 : 0.22), lineWidth: 1)
             HStack(spacing: 6) {
-                Circle().fill(realtime.isActive ? Color.red : (bubbleSpeaking ? Color.green : statusColor))
+                Circle().fill(speaking ? Color.green : statusColor)
                     .frame(width: 6, height: 6)
-                    .scaleEffect(bubbleSpeaking && floatUp ? 1.25 : 0.9)
-                Text(displayBubbleText)
+                    .scaleEffect(speaking && floatUp ? 1.25 : 0.9)
+                Text(bubbleText)
                     .font(.system(size: 10, weight: .semibold))
                     .lineLimit(2).truncationMode(.tail).layoutPriority(1)
-                Spacer(minLength: 28)
+                Spacer(minLength: 0)
             }
-            .padding(.leading, 13).padding(.trailing, 30).padding(.bottom, 8)
-            Image(systemName: realtime.isActive ? "stop.fill" : "mic.fill")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(realtime.isActive ? Color.red : LingoTheme.accent)
-                .frame(width: 23, height: 23)
-                .background(Color.primary.opacity(0.055), in: Circle())
-                .offset(x: 68, y: -4)
+            .padding(.horizontal, 13).padding(.bottom, 8)
             PetBubbleClickSurface(onOpen: {
                 markInteraction()
                 onOpen()
-            }, onMic: {
-                markInteraction()
-                PetVoiceSpeaker.shared.stop()
-                realtime.toggle()
             }) { event in
                 markInteraction()
                 CapsuleController.shared.showPetMenu(for: event)
             }
         }
-        .help(contextTitle + " · 点击气泡打开翻译，点击麦克风实时对话")
+        .help(contextTitle + " · 点击气泡打开翻译")
     }
-
-    // Conversation history belongs in the expanded panel. Once a voice session ends,
-    // the compact pet immediately returns to its primary job: showing the frontmost app.
-    private var displayBubbleText: String { realtime.isActive ? realtime.bubbleText : bubbleText }
-    private var bubbleSpeaking: Bool { realtime.isActive || speaking }
 
     private var chatterTaskID: String {
         "\(settings.petChatter)-\(settings.petPersona.rawValue)-\(settings.petChatterDelayMinutes)"
@@ -1065,21 +975,21 @@ private struct PetSpeechBubbleShape: InsettableShape {
 
 private struct PetBubbleClickSurface: NSViewRepresentable {
     let onOpen: () -> Void
-    let onMic: () -> Void
     let onRightClick: (NSEvent) -> Void
     func makeNSView(context: Context) -> PetBubbleClickNSView {
         let view = PetBubbleClickNSView()
-        view.onOpen = onOpen; view.onMic = onMic; view.onRightClick = onRightClick
+        view.onOpen = onOpen
+        view.onRightClick = onRightClick
         return view
     }
     func updateNSView(_ view: PetBubbleClickNSView, context: Context) {
-        view.onOpen = onOpen; view.onMic = onMic; view.onRightClick = onRightClick
+        view.onOpen = onOpen
+        view.onRightClick = onRightClick
     }
 }
 
 private final class PetBubbleClickNSView: NSView {
     var onOpen: () -> Void = {}
-    var onMic: () -> Void = {}
     var onRightClick: (NSEvent) -> Void = { _ in }
     private var pending: DispatchWorkItem?
     override var mouseDownCanMoveWindow: Bool { false }
@@ -1087,11 +997,6 @@ private final class PetBubbleClickNSView: NSView {
     override func mouseDown(with event: NSEvent) { pending?.cancel() }
     override func mouseUp(with event: NSEvent) {
         pending?.cancel()
-        let point = convert(event.locationInWindow, from: nil)
-        if point.x >= bounds.maxX - 40 {
-            onMic()
-            return
-        }
         if event.clickCount >= 2 {
             onOpen()
         } else {

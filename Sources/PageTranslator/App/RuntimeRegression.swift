@@ -5,28 +5,6 @@ import PDFKit
 
 
 final class RuntimeTests {
-    func testQwenRealtimeProtocol() throws {
-        let endpoint = try QwenRealtimeProtocol.endpoint(
-            "wss://example.invalid/api-ws/v1/realtime", model: "qwen-audio-3.0-realtime-plus")
-        XCTAssertEqual(URLComponents(url: endpoint, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "model" })?.value,
-                       "qwen-audio-3.0-realtime-plus")
-        let compatibleEndpoint = try QwenRealtimeProtocol.endpoint(
-            "https://workspace.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", model: "qwen-audio-3.0-realtime-plus")
-        XCTAssertEqual(compatibleEndpoint.scheme, "wss")
-        XCTAssertEqual(compatibleEndpoint.path, "/api-ws/v1/realtime")
-        XCTAssertEqual(compatibleEndpoint.host, "workspace.cn-beijing.maas.aliyuncs.com")
-        let update = try QwenRealtimeProtocol.sessionUpdate(voice: "longanqian", instructions: "简短回答")
-        XCTAssertTrue(update.contains("session.update"))
-        XCTAssertTrue(update.contains("server_vad"))
-        let audio = try QwenRealtimeProtocol.audioAppend(Data([0, 1, 2, 3]))
-        XCTAssertTrue(audio.contains("AAECAw=="))
-        XCTAssertEqual(QwenRealtimeProtocol.parse("{\"type\":\"session.created\"}"), .sessionCreated)
-        XCTAssertEqual(QwenRealtimeProtocol.parse("{\"type\":\"conversation.item.input_audio_transcription.delta\",\"text\":\"你\",\"stash\":\"好\"}"),
-                       .userTranscript(partial: "你好", final: false))
-        XCTAssertEqual(QwenRealtimeProtocol.parse("{\"type\":\"response.audio_transcript.delta\",\"delta\":\"你好\"}"),
-                       .assistantTranscript(partial: "你好", final: false))
-        XCTAssertEqual(QwenRealtimeProtocol.parse("{\"type\":\"input_audio_buffer.speech_started\"}"), .speechStarted)
-    }
     @MainActor func testClipboardSelectionRequiresFreshText() async throws {
         XCTAssertTrue(ClipboardSelectionCandidate.supports("com.tencent.xinWeChat"))
         XCTAssertFalse(ClipboardSelectionCandidate.supports("com.electron.lark"))
@@ -323,21 +301,19 @@ final class RuntimeTests {
         if let contentView = panel.contentView {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
             contentView.layoutSubtreeIfNeeded()
-            for y in [20, 53, 94, 138, 175] {
+            for y in [20, 53, 94, 138] {
                 let hit = contentView.hitTest(NSPoint(x: 37, y: CGFloat(y)))
                 XCTAssertNotNil(hit)
                 XCTAssertTrue(hit !== contentView)
-                XCTAssertEqual(hit?.bounds.size, NSSize(width: 50, height: 204))
+                XCTAssertEqual(hit?.bounds.size, NSSize(width: 50, height: 160))
                 if let hit { XCTAssertTrue(hit.visibleRect.contains(hit.bounds)) }
             }
         }
         XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 27, y: 66), dockEdge: .trailing), .translate)
-        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 27, y: 110), dockEdge: .trailing), .voice)
-        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 27, y: 151), dockEdge: .trailing), .expand)
+        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 27, y: 107), dockEdge: .trailing), .expand)
         XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 27, y: 20), dockEdge: .trailing), .body)
         XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 23, y: 66), dockEdge: .leading), .translate)
-        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 23, y: 110), dockEdge: .leading), .voice)
-        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 23, y: 151), dockEdge: .leading), .expand)
+        XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 23, y: 107), dockEdge: .leading), .expand)
         XCTAssertEqual(CapsuleController.pillZone(localPoint: CGPoint(x: 23, y: 20), dockEdge: .leading), .body)
         if let visible = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
             XCTAssertTrue(abs(panel.frame.maxX - visible.maxX) <= 1.0)
@@ -346,17 +322,17 @@ final class RuntimeTests {
             if let contentView = panel.contentView {
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
                 contentView.layoutSubtreeIfNeeded()
-                for y in [20, 53, 94, 138, 175] {
+                for y in [20, 53, 94, 138] {
                     let hit = contentView.hitTest(NSPoint(x: 25, y: CGFloat(y)))
                     XCTAssertNotNil(hit)
                     XCTAssertTrue(hit !== contentView)
-                    XCTAssertEqual(hit?.bounds.size, NSSize(width: 50, height: 204))
+                    XCTAssertEqual(hit?.bounds.size, NSSize(width: 50, height: 160))
                     if let hit { XCTAssertTrue(hit.visibleRect.contains(hit.bounds)) }
                 }
             }
             if let down = NSEvent.mouseEvent(
                 with: .leftMouseDown,
-                location: NSPoint(x: 23, y: 175),
+                location: NSPoint(x: 23, y: 131),
                 modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: panel.windowNumber,
@@ -366,7 +342,7 @@ final class RuntimeTests {
                 pressure: 1.0
             ), let up = NSEvent.mouseEvent(
                 with: .leftMouseUp,
-                location: NSPoint(x: 23, y: 175),
+                location: NSPoint(x: 23, y: 131),
                 modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: panel.windowNumber,
@@ -1115,7 +1091,6 @@ enum RuntimeRegression {
         Task { @MainActor in
             do {
                 let tests = RuntimeTests()
-                try tests.testQwenRealtimeProtocol()
                 try await tests.testClipboardSelectionRequiresFreshText()
                 try tests.testWriteBackRequiresExactNonemptySelection()
                 tests.testCaptionsFailureOffersSpecificRecovery()

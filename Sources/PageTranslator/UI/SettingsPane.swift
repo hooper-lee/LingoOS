@@ -204,9 +204,6 @@ struct BackendTab: View {
     @State private var llmStatus: String?
     @State private var llmFailed = false
     @State private var testing = false
-    @State private var voiceStatus: String?
-    @State private var voiceFailed = false
-    @State private var testingVoice = false
 
     var body: some View {
         Form {
@@ -301,47 +298,6 @@ struct BackendTab: View {
                 .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
             }
 
-            Section("外星人实时语音对话（Qwen Audio Realtime）") {
-                TextField("Base URL / WebSocket 地址", text: $settings.qwenRealtimeURL,
-                          prompt: Text("https://…/compatible-mode/v1"))
-                TextField("模型", text: $settings.qwenRealtimeModel,
-                          prompt: Text("qwen-audio-3.0-realtime-plus"))
-                SecureField("API Key", text: $settings.qwenRealtimeAPIKey, prompt: Text("sk-…"))
-                Picker("模型声音", selection: $settings.qwenRealtimeVoice) {
-                    Text("longanqian（默认）").tag("longanqian")
-                    Text("longanlingxin").tag("longanlingxin")
-                    Text("longanlingxi").tag("longanlingxi")
-                    Text("longanxiaoxin").tag("longanxiaoxin")
-                    Text("longanlufeng").tag("longanlufeng")
-                }
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("附加人格指令（可选）").font(.caption).foregroundStyle(.secondary)
-                    TextEditor(text: $settings.qwenRealtimeInstructions)
-                        .font(.callout)
-                        .scrollContentBackground(.hidden)
-                        .padding(6)
-                        .frame(minHeight: 54)
-                        .background(LingoTheme.textSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(LingoTheme.hairline.opacity(0.65)))
-                }
-                HStack {
-                    Button(testingVoice ? "连接中…" : "测试实时语音连接") { testRealtimeVoice() }
-                        .disabled(!voiceTestAllowed || testingVoice)
-                    if let voiceStatus {
-                        Text(voiceStatus).font(.caption).foregroundStyle(voiceFailed ? Color.orange : Color.secondary)
-                    }
-                }
-                HStack(spacing: 7) {
-                    capabilityPill("音频输入", icon: "mic.fill")
-                    capabilityPill("语音输出", icon: "speaker.wave.2.fill")
-                    capabilityPill("实时转写", icon: "captions.bubble.fill")
-                    capabilityPill("自动断句", icon: "waveform.badge.mic")
-                    capabilityPill("插话打断", icon: "arrow.uturn.backward.circle.fill")
-                }
-                Text("可直接粘贴模型平台显示的 https://…/compatible-mode/v1，应用会自动转换成同一工作空间的实时 WebSocket 地址。宠物气泡中的麦克风按钮会启动连续对话；使用扬声器时建议佩戴耳机，避免回声被麦克风再次收录。")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
             Section("术语表（仅 LLM 生效）") {
                 Text("每行一条，格式「原文 = 译法」。以 # 开头的行会被忽略。")
                     .font(.caption)
@@ -390,32 +346,6 @@ struct BackendTab: View {
             }
             testing = false
         }
-    }
-
-    private func testRealtimeVoice() {
-        testingVoice = true; voiceStatus = nil; voiceFailed = false
-        let endpoint = settings.qwenRealtimeURL
-        let key = settings.qwenRealtimeAPIKey
-        let model = settings.qwenRealtimeModel
-        Task {
-            do { voiceStatus = try await RealtimeVoiceController.probe(endpoint: endpoint, key: key, model: model) }
-            catch { voiceFailed = true; voiceStatus = error.localizedDescription }
-            testingVoice = false
-        }
-    }
-
-    private var voiceTestAllowed: Bool {
-        !settings.qwenRealtimeAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !settings.qwenRealtimeURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !settings.qwenRealtimeModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private func capabilityPill(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(.caption.weight(.medium))
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .foregroundStyle(Color.green)
-            .background(Color.green.opacity(0.10), in: Capsule())
     }
 
     private var llmTestAllowed: Bool {
