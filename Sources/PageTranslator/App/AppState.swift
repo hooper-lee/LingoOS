@@ -131,6 +131,7 @@ final class AppState: ObservableObject {
     @Published var capsuleExpanded: Bool = UserDefaults.standard.bool(forKey: "pt.capsuleExpanded") {
         didSet { UserDefaults.standard.set(capsuleExpanded, forKey: "pt.capsuleExpanded") }
     }
+    @Published var showOnboarding: Bool = false
 
     /// Structured summary produced by reading mode; shown in the main window instead of the
     /// paragraph list.

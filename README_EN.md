@@ -79,9 +79,9 @@
 
 ### Download Release (Recommended)
 
-1. Download the latest universal package `LingoOS-2.0.0-macOS-universal-*.zip` from [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) (supports both Apple Silicon and Intel Macs).
+1. Download the latest universal package `LingoOS-2.0.1-macOS-universal-*.zip` from [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) (supports both Apple Silicon and Intel Macs).
 2. Unzip and drag `LingoOS.app` into your `/Applications` folder.
-3. Since community builds are ad-hoc signed without Apple notarization, on first launch **Control-click → Open** `LingoOS.app`, or run `xattr -cr /Applications/LingoOS.app` in Terminal before opening normally.
+3. Since community builds are ad-hoc signed without Apple notarization, on first launch **Control-click → Open** `LingoOS.app`, or run `xattr -cr /Applications/LingoOS.app` in Terminal before opening normally. First launch automatically opens a **4-step interactive onboarding guide** (re-openable anytime from Home, menu bar, or app menu).
 
 ### Build & Install Locally
 

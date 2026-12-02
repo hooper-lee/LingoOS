@@ -48,6 +48,11 @@ struct MainView: View {
                 }
         }
         .frame(minWidth: 960, minHeight: 640)
+        .sheet(isPresented: $state.showOnboarding) {
+            OnboardingView()
+                .environmentObject(state)
+                .environmentObject(settings)
+        }
     }
 
     private var sidebar: some View {

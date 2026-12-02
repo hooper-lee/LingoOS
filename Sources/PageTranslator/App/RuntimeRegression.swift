@@ -278,11 +278,19 @@ final class RuntimeTests {
         let settings = AppSettings.shared, state = AppState.shared
         let wasEnabled = settings.showCapsule, wasExpanded = state.capsuleExpanded
         let wasStyle = settings.capsuleStyle, wasDockEdge = settings.capsuleDockEdge
+        let wasOnboardingDone = settings.hasCompletedOnboarding
         let controller = CapsuleController.shared
         defer {
             settings.showCapsule = wasEnabled; state.capsuleExpanded = wasExpanded
             settings.capsuleStyle = wasStyle; settings.capsuleDockEdge = wasDockEdge
+            settings.hasCompletedOnboarding = wasOnboardingDone
             controller.hide()
+        }
+        settings.hasCompletedOnboarding = true
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: "lingo.hasCompletedOnboarding"))
+        if let appDelegate = AppDelegate.shared {
+            appDelegate.closeMenu()
+            XCTAssertFalse(appDelegate.isMenuShown)
         }
         settings.showCapsule = true; settings.capsuleStyle = .alien; state.capsuleExpanded = false
         controller.install()

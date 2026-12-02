@@ -206,6 +206,11 @@ enum LingoOSMain {
                     .environmentObject(AppState.shared).environmentObject(AppSettings.shared)
                     .background(LingoTheme.canvas).tint(LingoTheme.accent))
                 size = NSSize(width: 930, height: surface.contains("short") ? 620 : 850)
+            } else if surface == "onboarding" {
+                view = AnyView(OnboardingView()
+                    .environmentObject(AppState.shared)
+                    .environmentObject(AppSettings.shared))
+                size = NSSize(width: 680, height: 540)
             } else {
                 AppState.shared.mainPane = AppState.MainPane(rawValue: surface) ?? .home
                 view = AnyView(MainView().environmentObject(AppState.shared).environmentObject(AppSettings.shared))

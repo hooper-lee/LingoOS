@@ -4,13 +4,17 @@ import Combine
 import Carbon.HIToolbox
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     static weak var shared: AppDelegate?
 
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
+    private var popoverGlobalMonitor: Any?
+    private var popoverLocalMonitor: Any?
     private var cancellables = Set<AnyCancellable>()
+
+    var isMenuShown: Bool { popover.isShown }
 
     // MARK: - Lifecycle
 
@@ -30,6 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         QuickTriggerMonitor.shared.install()
 
         MainWindowController.shared.show(pane: .home)
+        if !AppSettings.shared.hasCompletedOnboarding {
+            AppState.shared.showOnboarding = true
+        }
         WebSessionWatcher.shared.startMonitoring()
 
     }
@@ -40,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        removePopoverDismissMonitors()
         HotkeyCenter.shared.unregisterAll()
         SelectionToolbarController.shared.stop()
         QuickTriggerMonitor.shared.stop()
@@ -51,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Status bar item (replaces the old MenuBarExtra popover)
 
     private func installStatusBarItem() {
+        popover.delegate = self
+        popover.behavior = .transient
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
             let image = NSImage(named: "MenuBarIcon")
@@ -73,14 +83,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainWindowController.shared.show(pane: .home)
             return
         }
-        if popover.isShown { popover.performClose(nil); return }
+        if popover.isShown { closeMenu(); return }
         popover.behavior = .transient
+        popover.delegate = self
         popover.contentViewController = NSHostingController(rootView: MenuBarView()
             .environmentObject(AppState.shared).environmentObject(AppSettings.shared))
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        installPopoverDismissMonitors()
     }
 
-    func closeMenu() { popover.performClose(nil) }
+    func closeMenu() {
+        removePopoverDismissMonitors()
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+    }
+
+    private func installPopoverDismissMonitors() {
+        removePopoverDismissMonitors()
+        popoverGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            DispatchQueue.main.async { self?.closeMenu() }
+        }
+        popoverLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+            guard let self, self.popover.isShown else { return event }
+            if event.type == .keyDown {
+                if event.keyCode == 53 {
+                    self.closeMenu()
+                    return nil
+                }
+                return event
+            }
+            let popoverWindow = self.popover.contentViewController?.view.window
+            let statusWindow = self.statusItem?.button?.window
+            if event.window !== popoverWindow && event.window !== statusWindow {
+                self.closeMenu()
+            }
+            return event
+        }
+    }
+
+    private func removePopoverDismissMonitors() {
+        if let monitor = popoverGlobalMonitor {
+            NSEvent.removeMonitor(monitor)
+            popoverGlobalMonitor = nil
+        }
+        if let monitor = popoverLocalMonitor {
+            NSEvent.removeMonitor(monitor)
+            popoverLocalMonitor = nil
+        }
+    }
+
+    nonisolated func popoverDidClose(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            removePopoverDismissMonitors()
+        }
+    }
 
     // MARK: - Minimal main menu so ⌘Q / ⌘W / , behave like a normal app
 
@@ -89,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "关于 LingoOS", action: #selector(showAbout), keyEquivalent: "")
+        appMenu.addItem(withTitle: "使用指引…", action: #selector(showOnboarding), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
         appMenu.addItem(.separator())
@@ -135,6 +193,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showAbout() {
         AppState.shared.settingsTab = .permissions
         MainWindowController.shared.show(pane: .settings)
+    }
+
+    @objc func showOnboarding() {
+        AppState.shared.showOnboarding = true
+        MainWindowController.shared.show(pane: .home)
     }
 
     @objc func showSettings() {

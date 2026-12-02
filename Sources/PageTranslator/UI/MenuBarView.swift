@@ -71,6 +71,10 @@ struct MenuBarView: View {
 
             VStack(spacing: 2) {
                 footerRow("打开完整工作台…", shortcut: "⌘0") { open(.home) }
+                footerRow("使用指引…", shortcut: "") {
+                    state.showOnboarding = true
+                    open(.home)
+                }
                 footerRow("设置…", shortcut: "⌘,") { open(.settings) }
                 footerRow("退出 LingoOS", shortcut: "⌘Q") { NSApp.terminate(nil) }
             }

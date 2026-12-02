@@ -79,9 +79,9 @@
 
 ### 直接下载安装包（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) 下载最新的通用安装包 `LingoOS-2.0.0-macOS-universal-*.zip`（同时兼容 Apple Silicon 与 Intel Mac）。
+1. 前往 [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) 下载最新的通用安装包 `LingoOS-2.0.1-macOS-universal-*.zip`（同时兼容 Apple Silicon 与 Intel Mac）。
 2. 解压后将 `LingoOS.app` 拖入「应用程序（`/Applications`）」文件夹。
-3. 开源分发包使用临时签名、未经 Apple 公证：首次启动请右键 `LingoOS.app` → 选择「打开」并确认；或在终端执行 `xattr -cr /Applications/LingoOS.app` 后直接双击启动。
+3. 开源分发包使用临时签名、未经 Apple 公证：首次启动请右键 `LingoOS.app` → 选择「打开」并确认；或在终端执行 `xattr -cr /Applications/LingoOS.app` 后直接双击启动。首次打开将自动弹出 **4 步交互式使用指引**（也可随时从首页、菜单栏或顶部菜单重开）。
 
 ### 本地构建与安装
 

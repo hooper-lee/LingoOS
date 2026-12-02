@@ -116,6 +116,7 @@ final class AppSettings: ObservableObject {
         static let customSelectionActions = "lingo.customSelectionActions"
         static let capsuleStyle = "lingo.capsuleStyle"
         static let capsuleDockEdge = "lingo.capsuleDockEdge"
+        static let hasCompletedOnboarding = "lingo.hasCompletedOnboarding"
     }
 
     @Published var tripleSpaceTranslateEnabled: Bool = true {
@@ -206,6 +207,7 @@ final class AppSettings: ObservableObject {
     @Published var showCapsule: Bool = true { didSet { d.set(showCapsule, forKey: Key.showCapsule) } }
     @Published var capsuleStyle: CapsuleStyle = .alien { didSet { d.set(capsuleStyle.rawValue, forKey: Key.capsuleStyle) } }
     @Published var capsuleDockEdge: CapsuleDockEdge = .trailing { didSet { d.set(capsuleDockEdge.rawValue, forKey: Key.capsuleDockEdge) } }
+    @Published var hasCompletedOnboarding: Bool = false { didSet { d.set(hasCompletedOnboarding, forKey: Key.hasCompletedOnboarding) } }
     @Published var petRoaming: Bool = true { didSet { d.set(petRoaming, forKey: Key.petRoaming) } }
     @Published var petChatter: Bool = true { didSet { d.set(petChatter, forKey: Key.petChatter) } }
     @Published var petVoiceEnabled: Bool = true { didSet { d.set(petVoiceEnabled, forKey: Key.petVoice) } }
@@ -288,6 +290,7 @@ final class AppSettings: ObservableObject {
         }
         capsuleStyle = d.string(forKey: Key.capsuleStyle).flatMap(CapsuleStyle.init(rawValue:)) ?? .alien
         capsuleDockEdge = d.string(forKey: Key.capsuleDockEdge).flatMap(CapsuleDockEdge.init(rawValue:)) ?? .trailing
+        hasCompletedOnboarding = d.bool(forKey: Key.hasCompletedOnboarding)
     }
 
     // MARK: - Derived

@@ -22,6 +22,14 @@ struct HomePane: View {
                     Spacer()
                     HStack(spacing: 8) {
                         Button {
+                            state.showOnboarding = true
+                        } label: {
+                            Label("使用指引", systemImage: "book")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+
+                        Button {
                             state.mainPane = .settings
                         } label: {
                             Label("偏好设置", systemImage: "gearshape")
