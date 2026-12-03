@@ -34,7 +34,7 @@ final class GlobalOverlayController: ObservableObject {
     func start() {
         guard timer == nil else { return }
         guard Permissions.accessibilityGranted else {
-            Permissions.requestAccessibility()
+            Permissions.reportMissingAccessibility(feature: "全屏双语覆盖")
             return
         }
         let screenBounds = NSScreen.screens.map(\.frame).reduce(CGRect.null) { $0.union($1) }

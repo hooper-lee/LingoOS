@@ -12,6 +12,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     private var window: NSWindow?
 
+    var currentWindow: NSWindow? { window }
     var isVisible: Bool { window?.isVisible ?? false }
 
     /// True while the window is actually in front of the user (not closed, not miniaturized).
@@ -69,8 +70,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private func ensureVisibleFrame(_ window: NSWindow) {
         guard let visible = (NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main)?.visibleFrame else { return }
         var frame = window.frame
-        frame.size.width = min(max(960, frame.width), visible.width)
-        frame.size.height = min(max(640, frame.height), visible.height)
+        frame.size.width = min(max(780, frame.width), visible.width)
+        frame.size.height = min(max(540, frame.height), visible.height)
         frame.origin.x = max(visible.minX, min(frame.minX, visible.maxX - frame.width))
         frame.origin.y = max(visible.minY, min(frame.minY, visible.maxY - frame.height))
         window.setFrame(frame, display: true)
@@ -91,7 +92,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         window.titleVisibility = .visible
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 960, height: 640)
+        window.minSize = NSSize(width: 780, height: 540)
         window.setFrameAutosaveName("LingoOSWorkspaceV3")
         // canJoinAllSpaces: without it the window can be "open" on a Space the user
         // is not on (same display, different Space share one NSScreen, so repositioning
@@ -99,12 +100,14 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.delegate = self
 
-        let controller = NSHostingController(rootView: MainView()
+        let controller = NSHostingController(rootView: AnyView(MainView()
             .environmentObject(AppState.shared)
-            .environmentObject(AppSettings.shared))
+            .environmentObject(AppSettings.shared)))
+        controller.sizingOptions = []
         window.contentViewController = controller
 
         window.center()
+        ensureVisibleFrame(window)
         self.window = window
         return window
     }

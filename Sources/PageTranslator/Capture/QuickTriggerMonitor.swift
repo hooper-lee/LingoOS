@@ -90,12 +90,14 @@ final class QuickTriggerMonitor {
     static let shared = QuickTriggerMonitor()
 
     private var globalMonitor: Any?
+    private var installedWithAccessibility = false
     private var tripleSpace = TripleSpaceDetector()
     private var doubleCmdC = DoubleCmdCDetector()
 
     func install() {
         guard globalMonitor == nil else { return }
-        Log.info("QuickTriggerMonitor installed (accessibility=\(Permissions.accessibilityGranted))")
+        installedWithAccessibility = Permissions.accessibilityGranted
+        Log.info("QuickTriggerMonitor installed (accessibility=\(installedWithAccessibility))")
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let isOwn = OfficeInteractionState.isOwnEvent(event)
             let keyCode = event.keyCode
@@ -112,6 +114,12 @@ final class QuickTriggerMonitor {
                 )
             }
         }
+    }
+
+    func reinstallIfNeeded() {
+        guard !installedWithAccessibility && Permissions.accessibilityGranted else { return }
+        stop()
+        install()
     }
 
     func stop() {

@@ -262,6 +262,72 @@ final class RuntimeTests {
         MainWindowController.shared.show(pane: .home)
         XCTAssertEqual(state.mainPane, .home)
     }
+    @MainActor func testAIAssistantWindowDoesNotOverflowAfterSending() {
+        let state = AppState.shared
+        let ai = AIAssistantModel.shared
+        let origPane = state.mainPane
+        defer {
+            ai.clearConversation()
+            MainWindowController.shared.hide()
+            state.mainPane = origPane
+        }
+        MainWindowController.shared.show(pane: .ai)
+        guard let window = MainWindowController.shared.currentWindow else {
+            XCTFail("Missing main window"); return
+        }
+        let host = window.contentViewController as? NSHostingController<AnyView>
+        XCTAssertNotNil(host)
+        XCTAssertEqual(host?.sizingOptions, [])
+        XCTAssertEqual(window.minSize, NSSize(width: 780, height: 540))
+        if let visible = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+            let targetWidth = min(900, visible.width)
+            let targetHeight = min(600, visible.height)
+            window.setFrame(
+                NSRect(x: visible.midX - targetWidth / 2,
+                       y: visible.midY - targetHeight / 2,
+                       width: targetWidth,
+                       height: targetHeight),
+                display: true
+            )
+        }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+        let frameBefore = window.frame
+        ai.contextExpanded = false
+        ai.messages = [
+            ExplanationMessage(role: .user, text: "你好"),
+            ExplanationMessage(role: .assistant, text: String(repeating: "这是一段较长的回复测试文本，用于验证多行排版不会撑破窗口约束。", count: 12))
+        ]
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(abs(window.frame.width - frameBefore.width) <= 1.0)
+        XCTAssertTrue(abs(window.frame.height - frameBefore.height) <= 1.0)
+        if let visible = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+            XCTAssertTrue(window.frame.minX >= visible.minX - 1.0)
+            XCTAssertTrue(window.frame.maxX <= visible.maxX + 1.0)
+            XCTAssertTrue(window.frame.minY >= visible.minY - 1.0)
+            XCTAssertTrue(window.frame.maxY <= visible.maxY + 1.0)
+        }
+    }
+    @MainActor func testAccessibilityDiagnosticMessages() {
+        let translocated = Permissions.accessibilityDiagnosticMessage(
+            bundlePath: "/private/var/folders/xx/yy/T/AppTranslocation/12345678-1234/d/LingoOS.app"
+        )
+        XCTAssertTrue(translocated.contains("临时压缩包"))
+        XCTAssertTrue(translocated.contains("应用程序"))
+
+        let downloads = Permissions.accessibilityDiagnosticMessage(
+            bundlePath: "/Users/tester/Downloads/LingoOS.app"
+        )
+        XCTAssertTrue(downloads.contains("Downloads"))
+        XCTAssertTrue(downloads.contains("一键修复权限"))
+
+        let installed = Permissions.accessibilityDiagnosticMessage(
+            bundlePath: "/Applications/LingoOS.app"
+        )
+        XCTAssertTrue(installed.contains("覆盖更新"))
+        XCTAssertTrue(installed.contains("一键修复权限"))
+        XCTAssertTrue(installed.contains("重启 App"))
+    }
     @MainActor func testScreenshotStudioRendererAndToolbar() async throws {
         // 1. State undo/redo & auto-incrementing step badge numbers
         let studio = ScreenshotStudioState()
@@ -1358,6 +1424,8 @@ enum RuntimeRegression {
                 try await tests.testCapsuleFailureDoesNotOpenWorkspace()
                 tests.testBrowserSwitchClassification()
                 tests.testWindowReopenPreservesActivePane()
+                tests.testAIAssistantWindowDoesNotOverflowAfterSending()
+                tests.testAccessibilityDiagnosticMessages()
                 try await tests.testScreenshotStudioRendererAndToolbar()
                 try tests.testIncompleteTranslationsCannotReportSuccess()
                 try await tests.testCacheDeduplicatesAndSeparatesContext()

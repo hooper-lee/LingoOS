@@ -252,8 +252,8 @@ final class InputComposerController: NSObject, NSWindowDelegate {
         let id = QuickActionStatus.shared.begin("输入翻译", detail: "读取当前输入框…")
         statusToken = id
         guard Permissions.accessibilityGranted else {
-            QuickActionStatus.shared.fail(id, message: "需要辅助功能权限，请授权后重新输入翻译。")
-            Permissions.requestAccessibility(); return
+            Permissions.reportMissingAccessibility(feature: "输入翻译", existingToken: id)
+            return
         }
         guard let front = AppleScriptRunner.frontmostApp(),
               !Self.isFocusedSecureField(in: front) else {

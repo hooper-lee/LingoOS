@@ -11,6 +11,7 @@ struct CapsuleView: View {
     @ObservedObject private var target = TargetMonitor.shared
     @ObservedObject private var reader = OfficeReadingController.shared
     @ObservedObject private var capsule = CapsuleController.shared
+    @State private var resettingPermissions = false
 
     private var busy: Bool { quick.busy || state.busy }
     private var status: String { state.busy ? state.capsuleStatusText : quick.title }
@@ -157,6 +158,39 @@ struct CapsuleView: View {
                         Button("重新翻译网页", action: LingoActions.web)
                             .buttonStyle(.borderedProminent)
                             .controlSize(.mini)
+                    } else if quick.phase == .failed && (quick.detail.contains("辅助功能") || quick.detail.contains("权限记录")) {
+                        if Permissions.isTranslocated {
+                            Button("打开应用程序") {
+                                NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications"))
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            Button("权限设置") {
+                                AppState.shared.settingsTab = .permissions
+                                MainWindowController.shared.show(pane: .settings)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        } else {
+                            Button(resettingPermissions ? "重置中…" : "一键修复权限") {
+                                guard !resettingPermissions else { return }
+                                resettingPermissions = true
+                                Task.detached(priority: .userInitiated) {
+                                    let message = Permissions.resetStaleTCCPermissions()
+                                    await MainActor.run {
+                                        resettingPermissions = false
+                                        let token = QuickActionStatus.shared.begin("权限修复")
+                                        QuickActionStatus.shared.fail(token, message: message)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            .disabled(resettingPermissions)
+                            Button("重启 App") { AppRelauncher.relaunch() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                        }
                     } else {
                         Text(busy ? "完成后可在这里查看结果" : "操作直接作用于当前内容")
                             .font(.caption2).foregroundStyle(.secondary)

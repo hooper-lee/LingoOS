@@ -21,7 +21,7 @@ struct OnboardingView: View {
     private let stepTitles = ["认识 LingoOS", "权限准备", "引擎与语言", "快捷操作"]
 
     private var versionString: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.4"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.5"
     }
 
     var body: some View {
@@ -230,6 +230,21 @@ struct OnboardingView: View {
                 .controlSize(.small)
             }
             .lingoCard(padding: 13)
+
+            if Permissions.isOutsideApplications {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("当前运行位置不在「应用程序」中（\(Bundle.main.bundlePath)），macOS 不会持久匹配系统设置中的权限。建议先将 LingoOS.app 移到「应用程序」后再打开。")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("打开应用程序文件夹") {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications"))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .lingoCard(padding: 12)
+            }
 
             if !accessibilityGranted || !screenRecordingGranted {
                 VStack(alignment: .leading, spacing: 6) {

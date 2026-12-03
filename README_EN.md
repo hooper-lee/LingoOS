@@ -75,6 +75,10 @@
 
 ## 📝 Changelog
 
+### `v2.0.5`
+- **Fix AI Assistant Window Overflow After Sending Messages**: Disabled `NSHostingController` dynamic window resizing (`sizingOptions = []`), clamped `MainWindowController` frames to `visibleFrame`, made the 7-button AI action bar horizontally scrollable, constrained message bubbles, and prevented `AIPane` from pushing the workspace or composer off-screen.
+- **Stop Repeated Accessibility Prompts & Add Capsule Quick Repair**: Replaced silent repeated Accessibility popups on Selection Translate / Input Translate / Overlay with once-per-session prompting plus actionable capsule diagnostics (detecting App Translocation, non-`/Applications` launches, and stale ad-hoc TCC grants) with one-click **Fix Permissions** (`tccutil reset`) and **Relaunch App** buttons, plus automatic listener recovery upon activation.
+
 ### `v2.0.4`
 - **Smooth LLM Config Input Without Ghosting**: Fixed `AppDelegate` re-registering all Carbon hotkeys on every keystroke, replaced grouped-form text fields with aligned `LabeledContent` rounded inputs + API key visibility toggle and debounced local drafts across Settings and Onboarding.
 - **Settings Alignment & Readable Icon Names**: Aligned the custom selection prompt form rows and added readable Chinese labels for icon choices.
@@ -101,7 +105,7 @@
 
 ### Download Release (Recommended)
 
-1. Download the latest universal package `LingoOS-2.0.4-macOS-universal-*.zip` from [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) (supports both Apple Silicon and Intel Macs).
+1. Download the latest universal package `LingoOS-2.0.5-macOS-universal-*.zip` from [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) (supports both Apple Silicon and Intel Macs).
 2. Unzip and drag `LingoOS.app` into your `/Applications` folder.
 3. Since community builds are ad-hoc signed without Apple notarization, on first launch **Control-click → Open** `LingoOS.app`, or run `xattr -cr /Applications/LingoOS.app` in Terminal before opening normally. First launch automatically opens a **4-step interactive onboarding guide** covering core capabilities, one-click system permission checks, LLM setup, and shortcuts.
 4. **Upgrading from an older release**: Because community builds are ad-hoc signed, overwriting an older `LingoOS.app` can leave stale macOS TCC entries (System Settings still shows toggles ON while LingoOS reports ungranted). Open **Settings → Permissions & About**, click **Reset Old Permission Records** (`一键重置旧版权限记录`), re-enable the toggles, and click **Relaunch App** (`重启 App 使权限生效`).

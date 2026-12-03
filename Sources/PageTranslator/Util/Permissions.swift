@@ -18,6 +18,47 @@ enum Permissions {
         AXIsProcessTrustedWithOptions(options)
     }
 
+    static var isTranslocated: Bool {
+        isTranslocated(bundlePath: Bundle.main.bundlePath)
+    }
+
+    static func isTranslocated(bundlePath: String) -> Bool {
+        bundlePath.contains("/AppTranslocation/")
+    }
+
+    static var isOutsideApplications: Bool {
+        isOutsideApplications(bundlePath: Bundle.main.bundlePath)
+    }
+
+    static func isOutsideApplications(bundlePath: String) -> Bool {
+        isTranslocated(bundlePath: bundlePath)
+            || (bundlePath.hasSuffix(".app") && !bundlePath.hasPrefix("/Applications/"))
+    }
+
+    static func accessibilityDiagnosticMessage(bundlePath: String = Bundle.main.bundlePath) -> String {
+        if isTranslocated(bundlePath: bundlePath) {
+            return "当前是从临时压缩包目录直接运行的，macOS 不会保存辅助功能授权。请先退出 LingoOS，把 LingoOS.app 拖到「应用程序」文件夹后再从「应用程序」重新打开。"
+        }
+        if isOutsideApplications(bundlePath: bundlePath) {
+            return "当前运行位置不在「应用程序」中（\(bundlePath)），系统可能无法匹配你在系统设置中勾选的辅助功能权限。请移到「应用程序」后重启；若已在「应用程序」并开启开关，请点下方「一键修复权限」后重启 App。"
+        }
+        return "系统尚未向当前版本的 LingoOS 授予「辅助功能」权限。如果你在系统设置中看到开关已是打开状态，通常是覆盖更新后旧版授权记录失效或尚未重启 App——点下方「一键修复权限」重置旧记录并重新勾选，再点「重启 App」即可恢复。"
+    }
+
+    @MainActor private static var promptedAccessibilityThisSession = false
+
+    @MainActor
+    static func reportMissingAccessibility(feature: String, existingToken: UUID? = nil) {
+        if !promptedAccessibilityThisSession {
+            promptedAccessibilityThisSession = true
+            requestAccessibility()
+        }
+        let token = existingToken ?? QuickActionStatus.shared.begin(feature)
+        QuickActionStatus.shared.fail(token, message: accessibilityDiagnosticMessage())
+        AppState.shared.capsuleExpanded = true
+        CapsuleController.shared.sync()
+    }
+
     // MARK: - Automation (Apple Events -> browsers)
     //
     // There is no "check" API for Automation; the prompt fires the first time we actually

@@ -562,6 +562,19 @@ private struct PermissionsTab: View {
                     Permissions.openSettings(pane: .screenRecording)
                 }
 
+                if Permissions.isOutsideApplications {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("当前运行位置不在「应用程序」文件夹（\(Bundle.main.bundlePath)），macOS 可能无法保存或匹配系统设置中勾选的权限。请将 LingoOS.app 拖入「应用程序」后再打开。")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("打开应用程序文件夹") {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications"))
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+
                 if !Permissions.accessibilityGranted || !Permissions.screenRecordingGranted {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("升级覆盖安装新版后，系统设置里开关明明是开着的却仍显示未授权？因为社区包没有公证固定签名，升级后旧版权限记录会失效（仅关闭重开无效）。先点「一键重置旧版权限记录」清理旧条目并重新勾选，再点「重启 App 使权限生效」。")

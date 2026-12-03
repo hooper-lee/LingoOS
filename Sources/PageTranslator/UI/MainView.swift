@@ -20,7 +20,7 @@ struct MainView: View {
                 .navigationSplitViewColumnWidth(min: 200, ideal: 215, max: 250)
         } detail: {
             detailContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .background(LingoTheme.canvas)
                 .navigationTitle(state.mainPane.title)
                 .toolbar {
@@ -47,7 +47,7 @@ struct MainView: View {
                     }
                 }
         }
-        .frame(minWidth: 960, minHeight: 640)
+        .frame(minWidth: 780, minHeight: 540)
         .sheet(isPresented: $state.showOnboarding) {
             OnboardingView()
                 .environmentObject(state)
@@ -138,7 +138,7 @@ struct MainView: View {
                 case .settings: SettingsPane()
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         }
     }
 }

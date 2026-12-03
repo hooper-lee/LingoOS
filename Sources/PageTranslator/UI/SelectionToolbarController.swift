@@ -13,11 +13,34 @@ final class SelectionToolbarController {
     private var observers: Set<AnyCancellable> = []
     private var pending: Task<Void, Never>?
     private var mouseStart: CGPoint?
+    private var installedWithAccessibility = false
     var isVisible: Bool { panel?.isVisible ?? false }
 
     func install() {
         guard monitors.isEmpty else { return }
         OfficeInteractionState.shared.install()
+        installEventMonitors()
+        if observers.isEmpty {
+            NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
+                .receive(on: DispatchQueue.main).sink { [weak self] note in
+                    guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                          app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+                    self?.pending?.cancel()
+                    self?.dismissIfUnpinned()
+                    SelectionCardController.shared.dismissIfUnpinned()
+                }.store(in: &observers)
+            NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+                .receive(on: DispatchQueue.main).sink { [weak self] _ in
+                    self?.refreshMonitorsIfAccessibilityChanged()
+                }.store(in: &observers)
+            AppSettings.shared.$showSelectionToolbar.dropFirst().removeDuplicates().sink { [weak self] enabled in
+                if !enabled { self?.pending?.cancel(); self?.hide() }
+            }.store(in: &observers)
+        }
+    }
+
+    private func installEventMonitors() {
+        installedWithAccessibility = Permissions.accessibilityGranted
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .keyDown, .keyUp]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
             Task { @MainActor in self?.handle(event, local: false) }
@@ -26,17 +49,14 @@ final class SelectionToolbarController {
             MainActor.assumeIsolated { self?.handle(event, local: true) }
             return event
         }) { monitors.append(local) }
-        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
-            .receive(on: DispatchQueue.main).sink { [weak self] note in
-                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                      app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
-                self?.pending?.cancel()
-                self?.dismissIfUnpinned()
-                SelectionCardController.shared.dismissIfUnpinned()
-            }.store(in: &observers)
-        AppSettings.shared.$showSelectionToolbar.dropFirst().removeDuplicates().sink { [weak self] enabled in
-            if !enabled { self?.pending?.cancel(); self?.hide() }
-        }.store(in: &observers)
+    }
+
+    func refreshMonitorsIfAccessibilityChanged() {
+        guard !installedWithAccessibility && Permissions.accessibilityGranted else { return }
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors.removeAll()
+        installEventMonitors()
+        QuickTriggerMonitor.shared.reinstallIfNeeded()
     }
     func stop() {
         pending?.cancel()
@@ -99,7 +119,11 @@ final class SelectionToolbarController {
     func showForSelection() {
         pending?.cancel()
         hide()
-        guard Permissions.accessibilityGranted else { Permissions.requestAccessibility(); return }
+        guard Permissions.accessibilityGranted else {
+            Permissions.reportMissingAccessibility(feature: "划词翻译")
+            return
+        }
+        refreshMonitorsIfAccessibilityChanged()
         guard let app = AppleScriptRunner.frontmostApp(), let selection = Self.captureSelection(from: app) else {
             let token = QuickActionStatus.shared.begin("划词工具条")
             QuickActionStatus.shared.fail(token, message: "请先选中文字；当前应用若不提供选区，可使用截图翻译。")

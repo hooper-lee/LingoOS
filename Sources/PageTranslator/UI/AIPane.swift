@@ -220,18 +220,25 @@ struct AIPane: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+        .clipped()
     }
 
     private var contextCard: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("上下文内容（可选）").font(.headline)
+                Text("上下文内容（可选）")
+                    .font(.headline)
+                    .lineLimit(1)
                 if !model.contextExpanded {
-                    Text(contextPreview).font(.system(size: 11)).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.tail)
+                    Text(contextPreview)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(-1)
                 }
-                Spacer()
+                Spacer(minLength: 8)
                 if model.contextExpanded {
                     Button("载入上次抓取") { model.loadSubject(state.page?.fullText ?? "") }
                         .disabled(state.page == nil || model.sending)
@@ -263,6 +270,7 @@ struct AIPane: View {
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(LingoTheme.hairline.opacity(0.65)))
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .padding(model.contextExpanded ? 0 : 12)
         .background(model.contextExpanded ? Color.clear : LingoTheme.cardSurface,
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -280,20 +288,29 @@ struct AIPane: View {
     }
 
     private var actionBar: some View {
-        HStack(spacing: 6) {
-            ForEach(AIAssistantModel.Action.allCases) { action in
-                Button { model.send(action: action, settings: settings) } label: {
-                    Text(action.rawValue)
-                        .font(.callout.weight(.medium))
-                        .padding(.horizontal, 10).padding(.vertical, 5)
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(AIAssistantModel.Action.allCases) { action in
+                        Button { model.send(action: action, settings: settings) } label: {
+                            Text(action.rawValue)
+                                .font(.callout.weight(.medium))
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                        }
+                        .buttonStyle(MacHoverButtonStyle(selected: true, cornerRadius: 16))
+                        .disabled(model.sending || (model.subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.pendingAttachments.isEmpty))
+                    }
                 }
-                .buttonStyle(MacHoverButtonStyle(selected: true, cornerRadius: 16))
-                .disabled(model.sending || (model.subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.pendingAttachments.isEmpty))
+                .padding(.vertical, 1)
             }
-            Spacer()
+            .frame(minWidth: 0, maxWidth: .infinity)
             Text(model.subject.isEmpty ? "可直接上传图片提问" : "上下文：\(model.subject.count) 字")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
+        .frame(minWidth: 0, maxWidth: .infinity)
     }
 
     private var conversationCard: some View {
@@ -332,7 +349,9 @@ struct AIPane: View {
                                 Text("正在结合上下文回答…").font(.system(size: 11)).foregroundStyle(.secondary)
                             }.id("sending")
                         }
-                    }.padding(16)
+                    }
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
                 }
                 .onChange(of: model.messages.count) { _, _ in
                     withAnimation { proxy.scrollTo(model.messages.last?.id, anchor: .bottom) }
@@ -341,14 +360,14 @@ struct AIPane: View {
                     if sending { withAnimation { proxy.scrollTo("sending", anchor: .bottom) } }
                 }
             }
-            .frame(minHeight: 80, maxHeight: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 80, maxHeight: .infinity)
 
             Divider()
             composer
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: 0, maxWidth: .infinity)
                 .layoutPriority(1)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .layoutPriority(1)
         .background(LingoTheme.cardSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(LingoTheme.hairline.opacity(0.55)))
@@ -357,7 +376,7 @@ struct AIPane: View {
 
     private func assistantMessage(_ message: ExplanationMessage) -> some View {
         HStack(alignment: .bottom) {
-            if message.role == .user { Spacer(minLength: 100) }
+            if message.role == .user { Spacer(minLength: 36) }
             VStack(alignment: .leading, spacing: 8) {
                 if !message.attachments.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -377,6 +396,7 @@ struct AIPane: View {
                 } else {
                     Text(message.text)
                         .font(.body).lineSpacing(4)
+                        .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     if message.role == .assistant && !message.text.isEmpty {
                         CopyActionButton(title: "复制", style: .hoverChip, font: .caption) {
@@ -385,11 +405,12 @@ struct AIPane: View {
                     }
                 }
             }
+            .frame(maxWidth: 560, alignment: .leading)
             .padding(.horizontal, 13).padding(.vertical, 10)
             .background(message.role == .user ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.055),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            if message.role == .assistant { Spacer(minLength: 100) }
-        }.frame(maxWidth: .infinity)
+            if message.role == .assistant { Spacer(minLength: 36) }
+        }.frame(minWidth: 0, maxWidth: .infinity)
     }
 
     private var composer: some View {
@@ -415,6 +436,7 @@ struct AIPane: View {
 
             TextField("继续提问，或添加图片后提问…", text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain).font(.body).lineLimit(1...4)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 .focused($composerFocused)
                 .padding(.horizontal, 12).padding(.vertical, 10)
                 .disabled(model.sending)
@@ -429,7 +451,7 @@ struct AIPane: View {
                     .disabled(visionUnsupported).help(visionUnsupported ? "当前模型未通过视觉能力测试" : "框选屏幕区域并加入本次提问")
                 composerButton("粘贴图片", icon: "clipboard") { model.pasteImages() }
                     .disabled(visionUnsupported).help(visionUnsupported ? "当前模型未通过视觉能力测试" : "粘贴剪贴板图片，也可在输入框按 ⌘V")
-                Spacer()
+                Spacer(minLength: 4)
                 if model.sending { ProgressView().controlSize(.small) }
                 Button { model.send(settings: settings) } label: {
                     Label("发送", systemImage: "arrow.up")
@@ -440,9 +462,13 @@ struct AIPane: View {
 
             if let error = model.error {
                 Text(error).font(.caption).foregroundStyle(.orange)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if visionUnsupported {
                 Text("当前模型未通过视觉理解测试，图片、粘贴图片和截图暂不可用。")
                     .font(.caption).foregroundStyle(.orange)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }.padding(12)
     }
@@ -451,6 +477,8 @@ struct AIPane: View {
         Button(action: action) {
             Label(title, systemImage: icon)
                 .font(.caption.weight(.medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 9)
                 .frame(height: 28)
         }
