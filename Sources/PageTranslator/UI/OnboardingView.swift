@@ -10,11 +10,18 @@ struct OnboardingView: View {
     @State private var step = 0
     @State private var accessibilityGranted = Permissions.accessibilityGranted
     @State private var screenRecordingGranted = Permissions.screenRecordingGranted
+    @State private var resettingPermissions = false
+    @State private var resetStatus: String?
+    @State private var draftBaseURL = ""
+    @State private var draftModel = ""
+    @State private var draftAPIKey = ""
+    @State private var showAPIKey = false
+    @State private var syncTask: Task<Void, Never>?
 
     private let stepTitles = ["认识 LingoOS", "权限准备", "引擎与语言", "快捷操作"]
 
     private var versionString: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.3"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.4"
     }
 
     var body: some View {
@@ -29,6 +36,15 @@ struct OnboardingView: View {
         .frame(width: 680, height: 540)
         .background(LingoTheme.canvas)
         .tint(LingoTheme.accent)
+        .onAppear {
+            loadEngineDrafts()
+        }
+        .onDisappear {
+            flushEngineDrafts()
+        }
+        .onChange(of: draftBaseURL) { _, _ in scheduleEngineDraftSync() }
+        .onChange(of: draftModel) { _, _ in scheduleEngineDraftSync() }
+        .onChange(of: draftAPIKey) { _, _ in scheduleEngineDraftSync() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshPermissions()
         }
@@ -214,6 +230,36 @@ struct OnboardingView: View {
                 .controlSize(.small)
             }
             .lingoCard(padding: 13)
+
+            if !accessibilityGranted || !screenRecordingGranted {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("如果是覆盖更新了新版、系统设置里开关开着却仍显示未授权，需先清理旧版权限记录再重新勾选。")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button(resettingPermissions ? "正在重置…" : "升级后权限失效？一键重置旧版记录") {
+                            resetOldPermissions()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(resettingPermissions)
+
+                        Button("重启 App 生效") {
+                            AppRelauncher.relaunch()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                    if let resetStatus {
+                        Text(resetStatus)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .lingoCard(padding: 12)
+            }
         }
     }
 
@@ -249,24 +295,46 @@ struct OnboardingView: View {
                     Text("Base URL")
                         .font(.subheadline.weight(.medium))
                         .frame(width: 90, alignment: .leading)
-                    TextField("https://api.openai.com/v1", text: $settings.openAIBaseURL)
+                    TextField("", text: $draftBaseURL, prompt: Text("https://api.openai.com/v1"))
+                        .labelsHidden()
                         .textFieldStyle(.roundedBorder)
+                        .onSubmit { flushEngineDrafts() }
                 }
 
                 HStack {
                     Text("模型名称")
                         .font(.subheadline.weight(.medium))
                         .frame(width: 90, alignment: .leading)
-                    TextField("gpt-4o-mini", text: $settings.openAIModel)
+                    TextField("", text: $draftModel, prompt: Text("gpt-4o-mini"))
+                        .labelsHidden()
                         .textFieldStyle(.roundedBorder)
+                        .onSubmit { flushEngineDrafts() }
                 }
 
                 HStack {
                     Text("API Key")
                         .font(.subheadline.weight(.medium))
                         .frame(width: 90, alignment: .leading)
-                    SecureField("sk-…（Ollama 等本机接口可留空）", text: $settings.openAIKey)
-                        .textFieldStyle(.roundedBorder)
+                    Group {
+                        if showAPIKey {
+                            TextField("", text: $draftAPIKey, prompt: Text("sk-…（Ollama 等本机接口可留空）"))
+                        } else {
+                            SecureField("", text: $draftAPIKey, prompt: Text("sk-…（Ollama 等本机接口可留空）"))
+                        }
+                    }
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { flushEngineDrafts() }
+
+                    Button {
+                        showAPIKey.toggle()
+                    } label: {
+                        Image(systemName: showAPIKey ? "eye.slash" : "eye")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(showAPIKey ? "隐藏 API Key" : "显示 API Key")
                 }
             }
             .lingoCard(padding: 14)
@@ -431,7 +499,44 @@ struct OnboardingView: View {
         screenRecordingGranted = Permissions.screenRecordingGranted
     }
 
+    private func resetOldPermissions() {
+        resettingPermissions = true
+        resetStatus = "正在清理旧版 TCC 权限记录…"
+        Task.detached {
+            let message = Permissions.resetStaleTCCPermissions()
+            await MainActor.run {
+                resetStatus = message
+                resettingPermissions = false
+                refreshPermissions()
+            }
+        }
+    }
+
+    private func loadEngineDrafts() {
+        draftBaseURL = settings.openAIBaseURL
+        draftModel = settings.openAIModel
+        draftAPIKey = settings.openAIKey
+    }
+
+    private func scheduleEngineDraftSync() {
+        syncTask?.cancel()
+        syncTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            flushEngineDrafts()
+        }
+    }
+
+    private func flushEngineDrafts() {
+        syncTask?.cancel()
+        syncTask = nil
+        if settings.openAIBaseURL != draftBaseURL { settings.openAIBaseURL = draftBaseURL }
+        if settings.openAIModel != draftModel { settings.openAIModel = draftModel }
+        if settings.openAIKey != draftAPIKey { settings.openAIKey = draftAPIKey }
+    }
+
     private func completeOnboarding() {
+        flushEngineDrafts()
         settings.hasCompletedOnboarding = true
         state.showOnboarding = false
     }

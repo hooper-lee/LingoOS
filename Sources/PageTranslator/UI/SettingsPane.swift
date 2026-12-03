@@ -197,6 +197,12 @@ private struct LaunchAtLoginToggle: View {
 
 struct BackendTab: View {
     @EnvironmentObject private var settings: AppSettings
+    @State private var draftBaseURL = ""
+    @State private var draftModel = ""
+    @State private var draftAPIKey = ""
+    @State private var draftGlossary = ""
+    @State private var showAPIKey = false
+    @State private var syncTask: Task<Void, Never>?
     @State private var llmStatus: String?
     @State private var llmFailed = false
     @State private var testing = false
@@ -210,9 +216,42 @@ struct BackendTab: View {
             }
 
             Section("LLM（OpenAI 兼容：OpenAI / DeepSeek / Qwen / Kimi / Ollama…）") {
-                TextField("Base URL", text: $settings.openAIBaseURL, prompt: Text("https://api.openai.com/v1"))
-                TextField("模型", text: $settings.openAIModel, prompt: Text("gpt-4o-mini"))
-                SecureField("API Key", text: $settings.openAIKey, prompt: Text("sk-…"))
+                LabeledContent("Base URL") {
+                    TextField("", text: $draftBaseURL, prompt: Text("https://api.openai.com/v1"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { flushDrafts() }
+                }
+                LabeledContent("模型") {
+                    TextField("", text: $draftModel, prompt: Text("gpt-4o-mini"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { flushDrafts() }
+                }
+                LabeledContent("API Key") {
+                    HStack(spacing: 6) {
+                        Group {
+                            if showAPIKey {
+                                TextField("", text: $draftAPIKey, prompt: Text("sk-…（Ollama 等本机接口可留空）"))
+                            } else {
+                                SecureField("", text: $draftAPIKey, prompt: Text("sk-…（Ollama 等本机接口可留空）"))
+                            }
+                        }
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { flushDrafts() }
+
+                        Button {
+                            showAPIKey.toggle()
+                        } label: {
+                            Image(systemName: showAPIKey ? "eye.slash" : "eye")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help(showAPIKey ? "隐藏 API Key" : "显示 API Key")
+                    }
+                }
                 Picker("翻译风格", selection: $settings.llmStyle) {
                     ForEach(LLMStyle.allCases) { style in Text(style.displayName).tag(style) }
                 }
@@ -254,7 +293,7 @@ struct BackendTab: View {
                 Text("每行一条，格式「原文 = 译法」。以 # 开头的行会被忽略。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                TextEditor(text: $settings.glossary)
+                TextEditor(text: $draftGlossary)
                     .font(.system(.callout, design: .monospaced))
                     .scrollContentBackground(.hidden)
                     .padding(6)
@@ -264,15 +303,47 @@ struct BackendTab: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { loadDrafts() }
+        .onDisappear { flushDrafts() }
+        .onChange(of: draftBaseURL) { _, _ in scheduleDraftSync() }
+        .onChange(of: draftModel) { _, _ in scheduleDraftSync() }
+        .onChange(of: draftAPIKey) { _, _ in scheduleDraftSync() }
+        .onChange(of: draftGlossary) { _, _ in scheduleDraftSync() }
+    }
+
+    private func loadDrafts() {
+        draftBaseURL = settings.openAIBaseURL
+        draftModel = settings.openAIModel
+        draftAPIKey = settings.openAIKey
+        draftGlossary = settings.glossary
+    }
+
+    private func scheduleDraftSync() {
+        syncTask?.cancel()
+        syncTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            flushDrafts()
+        }
+    }
+
+    private func flushDrafts() {
+        syncTask?.cancel()
+        syncTask = nil
+        if settings.openAIBaseURL != draftBaseURL { settings.openAIBaseURL = draftBaseURL }
+        if settings.openAIModel != draftModel { settings.openAIModel = draftModel }
+        if settings.openAIKey != draftAPIKey { settings.openAIKey = draftAPIKey }
+        if settings.glossary != draftGlossary { settings.glossary = draftGlossary }
     }
 
     private func testLLM() {
+        flushDrafts()
         testing = true
         llmStatus = nil
         llmFailed = false
-        let base = settings.openAIBaseURL
-        let key = settings.openAIKey
-        let model = settings.openAIModel
+        let base = draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = draftModel.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
             do {
                 let report = try await OpenAICompatibleProvider.probeCapabilities(baseURL: base, key: key, model: model)
@@ -289,9 +360,10 @@ struct BackendTab: View {
     }
 
     private var llmTestAllowed: Bool {
-        guard !settings.openAIModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let host = URL(string: settings.openAIBaseURL)?.host else { return false }
-        return !settings.openAIKey.isEmpty || ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
+        guard !draftModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let host = URL(string: draftBaseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host else { return false }
+        return !draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
     }
 
     @ViewBuilder private func capabilityBadges(_ report: LLMCapabilityReport?) -> some View {
@@ -427,7 +499,8 @@ private struct PermissionsTab: View {
     @State private var permissionTick = 0
     @State private var report: [SelfTest.Line] = []
     @State private var testing = false
-    @State private var downloadStatus: String?
+    @State private var resettingPermissions = false
+    @State private var resetStatus: String?
 
     var body: some View {
         Form {
@@ -435,15 +508,7 @@ private struct PermissionsTab: View {
                 HStack {
                     Button(testing ? "运行中…" : "运行自检") { runSelfTest() }
                         .disabled(testing)
-                    Button("下载当前语言对的离线包") { downloadLanguagePair() }
-                        .disabled(testing)
                     Spacer()
-                    Button("打开语言与地区设置") {
-                        Permissions.openSettings(pane: .translationLanguages)
-                    }
-                }
-                if let downloadStatus {
-                    Text(downloadStatus).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 if !report.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
@@ -498,14 +563,36 @@ private struct PermissionsTab: View {
                 }
 
                 if !Permissions.accessibilityGranted || !Permissions.screenRecordingGranted {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("系统设置里已经勾选、这里却仍显示未授权？说明本进程启动时授权还没生效（macOS 对辅助功能/屏幕录制是「启动时判定」）。点下面按钮重启 App 即可，设置与翻译历史不受影响。")
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("升级覆盖安装新版后，系统设置里开关明明是开着的却仍显示未授权？因为社区包没有公证固定签名，升级后旧版权限记录会失效（仅关闭重开无效）。先点「一键重置旧版权限记录」清理旧条目并重新勾选，再点「重启 App 使权限生效」。")
                             .font(.caption)
                             .foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("重启 App 使权限生效") { AppRelauncher.relaunch() }
-                            .buttonStyle(.borderedProminent)
+                        HStack(spacing: 8) {
+                            Button(resettingPermissions ? "正在重置…" : "一键重置旧版权限记录") {
+                                resetOldPermissions()
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(resettingPermissions)
+
+                            Button("重启 App 使权限生效") { AppRelauncher.relaunch() }
+                                .buttonStyle(.borderedProminent)
+                        }
                     }
+                } else {
+                    Button(resettingPermissions ? "正在重置…" : "升级后若遇到权限异常，点此重置旧版权限记录") {
+                        resetOldPermissions()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .disabled(resettingPermissions)
+                }
+
+                if let resetStatus {
+                    Text(resetStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 }
                 .id(permissionTick)
@@ -563,28 +650,23 @@ private struct PermissionsTab: View {
         Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
     }
 
+    private func resetOldPermissions() {
+        resettingPermissions = true
+        resetStatus = "正在清理旧版 TCC 权限记录…"
+        Task.detached {
+            let message = Permissions.resetStaleTCCPermissions()
+            await MainActor.run {
+                resetStatus = message
+                resettingPermissions = false
+                permissionTick += 1
+            }
+        }
+    }
+
     private func runSelfTest() {
         testing = true
         Task {
             report = await SelfTest.runAll()
-            testing = false
-        }
-    }
-
-    /// Kicks the SwiftUI `.translationTask` path, which is what makes macOS offer the download.
-    private func downloadLanguagePair() {
-        testing = true
-        downloadStatus = "正在请求 系统…如果弹出下载提示请点「下载」。"
-        let source = settings.sourceLanguage?.localeLanguage ?? Locale.Language(identifier: "en")
-        let target = settings.targetLanguage.localeLanguage
-        Task {
-            do {
-                let result = try await AppleTranslationBridge.shared.translate(
-                    ["Hello, world."], source: source, target: target, timeout: 300)
-                downloadStatus = "语言包已就绪。示例：Hello, world. → \(result.first ?? "?")"
-            } catch {
-                downloadStatus = "失败：\(error.localizedDescription)"
-            }
             testing = false
         }
     }
@@ -668,8 +750,9 @@ private struct SiteRulesEditor: View {
                     .buttonStyle(.borderless)
                 }
             }
-            HStack {
-                TextField("域名，如 sellercentral.amazon.com", text: $newDomain)
+            HStack(spacing: 8) {
+                TextField("", text: $newDomain, prompt: Text("域名，如 sellercentral.amazon.com"))
+                    .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                 Button("添加") {
                     let domain = newDomain.trimmingCharacters(in: .whitespaces)
@@ -730,41 +813,60 @@ private struct CustomSelectionActionsEditor: View {
 
             Divider()
 
-            HStack(spacing: 8) {
-                TextField("按钮名称（如：提炼要点）", text: $title)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 170)
-                Picker("图标", selection: $icon) {
-                    ForEach(CustomSelectionAction.iconChoices, id: \.self) { symbol in
-                        Label(symbol, systemImage: symbol).tag(symbol)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
+                    Text("按钮名称")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 72, alignment: .leading)
+                    TextField("", text: $title, prompt: Text("如：提炼要点"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .frame(minWidth: 160, maxWidth: 220)
+                    Text("图标")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Picker("图标", selection: $icon) {
+                        ForEach(CustomSelectionAction.iconChoices, id: \.self) { symbol in
+                            Label(CustomSelectionAction.iconDisplayName(for: symbol), systemImage: symbol)
+                                .tag(symbol)
+                        }
                     }
+                    .labelsHidden()
+                    .frame(width: 118)
+                    Spacer()
                 }
-                .labelsHidden()
-                .frame(width: 130)
-                Spacer()
-            }
 
-            TextField("Prompt 指令（例如：请用三点总结核心结论，并列出待办事项）", text: $prompt)
-                .textFieldStyle(.roundedBorder)
-
-            HStack {
-                Button("添加动作") {
-                    let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let cleanPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !cleanTitle.isEmpty, !cleanPrompt.isEmpty else { return }
-                    settings.customSelectionActions.append(
-                        CustomSelectionAction(title: cleanTitle, icon: icon, prompt: cleanPrompt)
-                    )
-                    title = ""
-                    prompt = ""
+                HStack(alignment: .center, spacing: 10) {
+                    Text("Prompt 指令")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 72, alignment: .leading)
+                    TextField("", text: $prompt, prompt: Text("例如：请用三点总结核心结论，并列出待办事项"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
                 }
-                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                          || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-                Button("恢复默认示例") {
-                    settings.customSelectionActions = CustomSelectionAction.defaultActions
+                HStack(spacing: 10) {
+                    Color.clear.frame(width: 72, height: 1)
+                    Button("添加动作") {
+                        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let cleanPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !cleanTitle.isEmpty, !cleanPrompt.isEmpty else { return }
+                        settings.customSelectionActions.append(
+                            CustomSelectionAction(title: cleanTitle, icon: icon, prompt: cleanPrompt)
+                        )
+                        title = ""
+                        prompt = ""
+                    }
+                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                              || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    Button("恢复默认示例") {
+                        settings.customSelectionActions = CustomSelectionAction.defaultActions
+                    }
+                    .buttonStyle(.borderless)
                 }
-                .buttonStyle(.borderless)
             }
             Text("启用的前 2 个自定义动作会直接显示在划词工具条上，更多动作收入工具条右侧「…」菜单。拖动任意浮层会自动固定。")
                 .font(.caption)

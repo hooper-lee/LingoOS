@@ -918,6 +918,14 @@ final class RuntimeTests {
             XCTAssertEqual(HotkeySpec.decode(spec.encode()), spec)
             XCTAssertFalse(spec.displayString.isEmpty)
         }
+
+        // Custom selection icons have readable labels & resettable TCC services are complete
+        for symbol in CustomSelectionAction.iconChoices {
+            XCTAssertFalse(CustomSelectionAction.iconDisplayName(for: symbol).isEmpty)
+        }
+        XCTAssertTrue(Permissions.resettableTCCServices.contains("Accessibility"))
+        XCTAssertTrue(Permissions.resettableTCCServices.contains("ScreenCapture"))
+        XCTAssertTrue(Permissions.resettableTCCServices.contains("AppleEvents"))
     }
     @MainActor func testStreamingAssistantProducesIncrementalDeltas() async throws {
         let configuration = URLSessionConfiguration.ephemeral

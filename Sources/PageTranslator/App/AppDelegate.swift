@@ -246,11 +246,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func observeSettings() {
         let settings = AppSettings.shared
-        settings.objectWillChange
-            .receive(on: DispatchQueue.main)
+        // Reinstall Carbon hotkeys ONLY when a hotkey property actually changes (not on every
+        // keystroke typed into Base URL / Model / API Key fields).
+        let hotkeyStreams: [AnyPublisher<HotkeySpec, Never>] = [
+            settings.$hotkeyPanel.eraseToAnyPublisher(),
+            settings.$hotkeyRegion.eraseToAnyPublisher(),
+            settings.$hotkeyRegionExtract.eraseToAnyPublisher(),
+            settings.$hotkeyInput.eraseToAnyPublisher(),
+            settings.$hotkeyInject.eraseToAnyPublisher(),
+            settings.$hotkeyOCR.eraseToAnyPublisher(),
+            settings.$hotkeySummarize.eraseToAnyPublisher(),
+            settings.$hotkeyClipboard.eraseToAnyPublisher(),
+        ]
+        Publishers.MergeMany(hotkeyStreams)
+            .dropFirst(hotkeyStreams.count)
+            .debounce(for: .milliseconds(50), scheduler: RunLoop.main)
             .sink { [weak self] _ in
-                // `objectWillChange` fires before the value lands, so defer one runloop turn.
-                DispatchQueue.main.async { self?.installHotkeys() }
+                self?.installHotkeys()
             }
             .store(in: &cancellables)
     }

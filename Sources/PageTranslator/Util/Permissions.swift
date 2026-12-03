@@ -42,6 +42,45 @@ enum Permissions {
         CGRequestScreenCaptureAccess()
     }
 
+    // MARK: - Stale TCC Recovery (after ad-hoc upgrade overwrites /Applications/LingoOS.app)
+
+    static let resettableTCCServices = ["Accessibility", "ScreenCapture", "AppleEvents"]
+
+    /// Clears stale TCC entries keyed to an older build's ad-hoc code requirement,
+    /// then triggers fresh permission prompts for the running bundle.
+    static func resetStaleTCCPermissions() -> String {
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.hooper.LingoOS"
+        var succeeded = 0
+        for service in resettableTCCServices {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            task.arguments = ["reset", service, bundleID]
+            let pipe = Pipe()
+            task.standardOutput = pipe
+            task.standardError = pipe
+            do {
+                try task.run()
+                let deadline = DispatchTime.now() + .seconds(4)
+                while task.isRunning && DispatchTime.now() < deadline {
+                    Thread.sleep(forTimeInterval: 0.05)
+                }
+                if task.isRunning { task.terminate() }
+                if task.terminationStatus == 0 { succeeded += 1 }
+            } catch {
+                Log.warn("tccutil reset \(service) failed: \(error.localizedDescription)")
+            }
+        }
+        DispatchQueue.main.async {
+            requestAccessibility()
+            requestScreenRecording()
+            openSettings(pane: .accessibility)
+        }
+        if succeeded == resettableTCCServices.count {
+            return "已重置旧版权限记录（\(succeeded)/\(resettableTCCServices.count)）。请在弹出的「系统设置」中重新勾选 LingoOS 的辅助功能与屏幕录制，完成后点「重启 App 使权限生效」。"
+        }
+        return "已尝试重置旧版权限记录（成功 \(succeeded)/\(resettableTCCServices.count) 项）。若系统设置中开关仍异常，请选中 LingoOS 点左下角「-」删掉旧条目后点「+」重加，再重启 App。"
+    }
+
     // MARK: - Deep links into System Settings
 
     static func openSettings(pane: SettingsPane) {

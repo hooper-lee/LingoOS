@@ -21,6 +21,22 @@ struct CustomSelectionAction: Codable, Identifiable, Equatable, Sendable {
         "sparkles",
     ]
 
+    static func iconDisplayName(for symbol: String) -> String {
+        switch symbol {
+        case "wand.and.stars": return "魔法棒"
+        case "list.bullet.rectangle": return "要点列表"
+        case "chevron.left.forwardslash.chevron.right": return "代码"
+        case "envelope": return "邮件"
+        case "lightbulb": return "灵感"
+        case "checkmark.seal": return "校对"
+        case "doc.text": return "文档"
+        case "globe": return "语言"
+        case "text.quote": return "引用"
+        case "sparkles": return "星标"
+        default: return symbol
+        }
+    }
+
     static let defaultActions: [CustomSelectionAction] = [
         CustomSelectionAction(
             title: "提炼要点",

@@ -75,6 +75,11 @@
 
 ## 📝 Changelog
 
+### `v2.0.4`
+- **Smooth LLM Config Input Without Ghosting**: Fixed `AppDelegate` re-registering all Carbon hotkeys on every keystroke, replaced grouped-form text fields with aligned `LabeledContent` rounded inputs + API key visibility toggle and debounced local drafts across Settings and Onboarding.
+- **Settings Alignment & Readable Icon Names**: Aligned the custom selection prompt form rows and added readable Chinese labels for icon choices.
+- **Upgrade Permission Recovery (`tccutil` Reset)**: Added a one-click **Reset Old Permission Records** action in Settings → Permissions & About and Onboarding for ad-hoc signed upgrades whose macOS TCC grant stays bound to an older build.
+
 ### `v2.0.3`
 - **Floating Clipboard History (`⇧⌘V`)**: Numbered category pills & custom groups, keyword search, text/link/image filtering, app icons & image thumbnails, direct pasteback, right-click translate/OCR/AI actions, item pinning, and 150-item local persistence.
 - **Customizable Hotkeys for All Features**: All 8 global shortcuts can now be recorded and changed under Settings → Shortcuts, synced automatically to the menu bar and onboarding guide.
@@ -96,9 +101,10 @@
 
 ### Download Release (Recommended)
 
-1. Download the latest universal package `LingoOS-2.0.3-macOS-universal-*.zip` from [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) (supports both Apple Silicon and Intel Macs).
+1. Download the latest universal package `LingoOS-2.0.4-macOS-universal-*.zip` from [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest) (supports both Apple Silicon and Intel Macs).
 2. Unzip and drag `LingoOS.app` into your `/Applications` folder.
 3. Since community builds are ad-hoc signed without Apple notarization, on first launch **Control-click → Open** `LingoOS.app`, or run `xattr -cr /Applications/LingoOS.app` in Terminal before opening normally. First launch automatically opens a **4-step interactive onboarding guide** covering core capabilities, one-click system permission checks, LLM setup, and shortcuts.
+4. **Upgrading from an older release**: Because community builds are ad-hoc signed, overwriting an older `LingoOS.app` can leave stale macOS TCC entries (System Settings still shows toggles ON while LingoOS reports ungranted). Open **Settings → Permissions & About**, click **Reset Old Permission Records** (`一键重置旧版权限记录`), re-enable the toggles, and click **Relaunch App** (`重启 App 使权限生效`).
 
 ### Build & Install Locally
 
