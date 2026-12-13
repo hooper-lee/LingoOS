@@ -10,6 +10,11 @@
 
 🌐 [English](README_EN.md) | 🇨🇳 **中文**
 
+> **🚀 需要免配置即开即用、Apple 公证免拦截与更多专业工作流？试试 [LingoOS Pro](https://lingoos.app/zh-hans/?utm_source=github-community)**
+>
+> **LingoOS Pro** 是独立签名的 Apple 公证正式版（安装与 Sparkle 自动更新不再触发系统拦截或丢失辅助功能权限），额外提供：**免 API Key 的 LingoOS Cloud 托管模型（7 天免绑卡免费试用）或一次性 BYOK 买断授权**、**随附 Safari 原生整页/双语扩展**、**Pages / Word / Google Docs 选区写回**、**PDF 双语对照阅读**、**专业术语库与翻译记忆**，以及**带发言人标注的 AI 会议纪要与双语 SRT 字幕导出**。可与社区版并排安装，并支持**一键导入社区版配置与历史数据**。
+> 👉 [下载 Apple 公证版 DMG](https://lingoos.app/zh-hans/download?utm_source=github-community) · [查看方案对比](https://lingoos.app/zh-hans/pricing?utm_source=github-community)
+
 ![网页原位双语阅读，示例文章同时显示英文、中文和 LingoOS 语言工具条](docs/web-bilingual-preview.png)
 
 ## 安装并完成第一次翻译

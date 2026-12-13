@@ -10,6 +10,11 @@ Translate a web page where you are reading it, check a sentence in another app, 
 
 🌐 **English** | 🇨🇳 [中文](README.md)
 
+> **🚀 Want zero-config cloud models, Apple-notarized updates, and advanced workflows? Try [LingoOS Pro](https://lingoos.app/?utm_source=github-community)**
+>
+> **LingoOS Pro** is an independent Apple-notarized app with seamless Sparkle updates (no Gatekeeper warnings or lost macOS permissions on upgrade). It adds **managed LingoOS Cloud models (7-day free trial, no card required) or a one-time BYOK Lifetime license**, **a built-in Safari full-page & bilingual extension**, **Pages / Word / Google Docs write-back**, **side-by-side PDF reading**, **glossary & translation memory**, and **timestamped AI meeting minutes with bilingual SRT export**. Installs side by side with the Community Edition with **one-click settings & history import**.
+> 👉 [Download Notarized DMG](https://lingoos.app/download?utm_source=github-community) · [Compare Plans](https://lingoos.app/pricing?utm_source=github-community)
+
 ![An article in bilingual mode with its original English, Chinese translation and the LingoOS toolbar](docs/web-bilingual-preview.png)
 
 ## Install and translate your first sentence
