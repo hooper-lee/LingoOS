@@ -1,36 +1,48 @@
 # 🌐 LingoOS — Your Mac, in Your Language
 
-Translate a web page where you are reading it, check a sentence in another app, or write a translation back into a document. LingoOS is a native macOS app built with SwiftUI and AppKit.
+Read bilingual web pages, translate selections, and preview edits before writing them back to your Mac apps.
 
-![macOS](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple)
+**[Download for Mac (Apple Silicon & Intel)](https://github.com/hooper-lee/LingoOS/releases/latest)** · [Model setup](#model-setup) · [Shortcuts](#default-shortcuts) · [Permissions](#permissions-and-troubleshooting) · [中文](README.md)
+
+![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple)
 ![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)
 [![Release](https://img.shields.io/github/v/release/hooper-lee/LingoOS?style=flat-square&color=blue)](https://github.com/hooper-lee/LingoOS/releases)
 ![License](https://img.shields.io/badge/License-MIT-2ea44f?style=flat-square)
-[![GitHub Stars](https://img.shields.io/github/stars/hooper-lee/LingoOS?style=flat-square&logo=github)](https://github.com/hooper-lee/LingoOS/stargazers)
-
-🌐 **English** | 🇨🇳 [中文](README.md)
-
-> **🚀 Want zero-config cloud models, Apple-notarized updates, and advanced workflows? Try [LingoOS Pro](https://lingoos.app/?utm_source=github-community)**
->
-> **LingoOS Pro** is an independent Apple-notarized app with seamless Sparkle updates (no Gatekeeper warnings or lost macOS permissions on upgrade). It adds **managed LingoOS Cloud models (7-day free trial, no card required) or a one-time BYOK Lifetime license**, **hold-to-speak voice shortcuts with custom single or combo keys**, **live cloud meeting interpreting (15 min per trial / 120 min per month on Pro)**, **a built-in Safari full-page & bilingual extension**, **Pages / Word / Google Docs write-back**, **side-by-side PDF reading**, **glossary & translation memory**, and **timestamped AI meeting minutes with bilingual SRT export**. Installs side by side with the Community Edition with separate settings.
-> 👉 [Download Notarized DMG](https://lingoos.app/download?utm_source=github-community) · [Compare Plans](https://lingoos.app/pricing?utm_source=github-community)
-
-![An article in bilingual mode with its original English, Chinese translation and the LingoOS toolbar](docs/web-bilingual-preview.png)
+![GitHub Stars](https://img.shields.io/github/stars/hooper-lee/LingoOS?style=flat-square&logo=github)
 
 ## Install and translate your first sentence
 
-1. Download the ZIP with `macOS-universal` in its name from [GitHub Releases](https://github.com/hooper-lee/LingoOS/releases/latest). It runs on Apple Silicon and Intel Macs with macOS 15 or later. Unzip it and move `LingoOS.app` to Applications before opening it. Community builds are ad-hoc signed. If macOS blocks the first launch, confirm the app under **System Settings → Privacy & Security**.
-2. In onboarding or **Settings → Translation Backend**, enter the base URL, model name and API key for an OpenAI-compatible service. Run the connection and model capability test. You can also use Ollama or LM Studio on your Mac and leave the key blank for a `localhost` endpoint.
-3. Allow LingoOS under **System Settings → Privacy & Security → Accessibility**. Select a sentence in Notes and press **⌥T** to open the selection toolbar, then click **Translate**. To try the view above, open an article in Safari or Chrome, press **⌥⌘B**, then select bilingual mode in the page toolbar.
+1. **Install.** On macOS 15+, extract the `macOS-universal` ZIP. Move `LingoOS.app` to Applications and open it.
+2. **Connect.** In **引擎与语言**, enter the [base URL and model name](#model-setup). Add an API key if required.
+3. **Translate.** After setup, go to **阅读与写作 → 阅读翻译**. Click **填入示例** (Load sample), then **翻译** (Translate).
+
+By default, English appears on the left and Simplified Chinese on the right. This example needs no Accessibility or Screen Recording access.
+
+To read a bilingual page, [enable browser access](#permissions-and-troubleshooting), open an article, press **⌥⌘B**, and choose **双语** (Bilingual) in the page toolbar.
+
+![An article in bilingual mode with its original English, Chinese translation and the LingoOS toolbar](docs/web-bilingual-preview.png)
+
+## Model setup
+
+Use one of these configurations during setup or in **设置 → 翻译后端** (Settings → Translation Backend). For local models, start the server and make sure the model is available.
+
+- **[Ollama](https://docs.ollama.com/api/openai-compatibility)** uses `http://localhost:11434/v1`. Copy a model name from `ollama list`.
+- **[LM Studio](https://lmstudio.ai/docs/developer/openai-compat)** can use `http://localhost:1234/v1`. Match the port and model ID shown by your server.
+- **Hosted models** require your provider's OpenAI-compatible base URL, model name, and API key. For OpenAI, use `https://api.openai.com/v1`.
+
+If your local server runs on `localhost` or `127.0.0.1` without authentication, leave the API key blank. LingoOS appends `/chat/completions` to the base URL, so leave that part out.
+
+Click **测试连接与模型能力** (Test connection and model capabilities) and check **文本生成** (Text generation). Text translation works without vision support. If the English sample comes back unchanged, check that the target language is different from English.
 
 ## What you can do
 
 - **Read a web page.** In Safari, Chrome, Edge or Arc, switch between the original, hover translations, bilingual text, blur-to-learn and full translation. Change the target language, open a page summary or enable automatic translation for a site.
-- **Read and edit a document.** Hover over text on the visible page in WPS Writer. Select a sentence to edit its translation in the same panel, then confirm a replacement or insertion. Spreadsheets and presentations support read-only viewing. For a separate deliverable, export a translated DOCX, XLSX or PPTX, or a bilingual PDF.
-- **Write a message or look up a word.** Open the input translation panel to adjust tone and check a back-translation before writing back. Select an English word for pronunciation, definitions and examples, or add your own AI actions to the selection toolbar.
-- **Work with screenshots and clipboard history.** Mark up, redact or pin a screen region, extract or translate text, or scan a QR code. Search clipboard history by text, link or image, organize items into groups, pin them and paste them back into the previous app.
+- **Translate a selection.** Select a sentence in Notes and click **翻译** (Translate). Press **⌥T** if the toolbar doesn't appear. Select an English word for pronunciation, definitions, and examples. You can also add custom AI actions to the toolbar. In editable text, choose **替换** (Replace) to [review the translation](docs/selection-writeback-preview.png) before confirming.
+- **Edit in WPS Writer.** Hover to read the visible page. When LingoOS can verify the selection boundaries, you can replace the selection or insert a translation after it. The original and translation are each limited to 2,000 characters for this operation. In spreadsheets and presentations, you can preview and copy the translation.
+- **Translate a file.** Drop a file into **文件翻译** (File Translation) to save a translated DOCX, XLSX, or PPTX, a bilingual PDF, or a TXT file with each translation below its source paragraph. The original file stays intact.
+- **Work with screenshots and clipboard history.** Mark up, redact, pin, or translate a screenshot. You can also extract text or scan a QR code. Search, group, and pin copied text, links, and images, then paste an item back into the previous app.
 - **Follow captions or ask the assistant.** Live Captions (preview) accepts microphone or system audio. Copy the bilingual transcript or summarize the session. The AI assistant supports follow-up questions about text and, with a vision-capable model, screenshots.
-- **Start from the desktop.** Use the menu bar, edge-docked capsule or desktop pet to reach common actions. Drop a document or image onto the floating control to process it.
+- **Start from the desktop.** Click the menu bar icon for quick actions or right-click it to open the workspace. You can also drop a document or image onto the floating capsule or desktop pet.
 
 ## Default shortcuts
 
@@ -41,11 +53,16 @@ Translate a web page where you are reading it, check a sentence in another app, 
 | Extract text from a region | ⌥⇧S | Copy the recognized text to the clipboard |
 | Open clipboard history | ⇧⌘V | Search items and press Return to paste into the previous app |
 | Preview an input translation | ⌥↩ | Review the translation, adjust tone or check a back-translation before writing back |
-| Translate a web page | ⌥⌘B | Open the in-page translation toolbar |
-| Translate a whole window | ⇧⌥⌘O | Read and translate text in the frontmost window using OCR |
+| Translate a web page | ⌥⌘B | Translate the page and show the in-page toolbar |
+| Translate a whole window | ⌥⇧⌘O | Read and translate text in the frontmost window using OCR |
 | Summarize a page | ⌥⌘S | Show a web page or document summary in a side panel |
 
-Reassign these eight global shortcuts in **Settings → Shortcuts**. Two gestures are also available. **Press Space three times** at the end of a supported text field to replace its contents directly. Use ⌘Z in the original app to undo. **Press ⌘C twice** for a quick lookup. When LingoOS is active, ⌘0 opens the workspace.
+Change these eight shortcuts or check for conflicts in **设置 → 快捷键** (Settings → Shortcuts). Press **⌘0** while LingoOS is active to return to the workspace.
+
+Two gestures are on by default in **设置 → 通用** (Settings → General).
+
+- **Press Space three times** at the end of a supported input field to replace its contents immediately. Use **⌥↩** to preview first, or **⌘Z** in the original app to undo a replacement.
+- **Press ⌘C twice** to translate the text on the clipboard and open a result card.
 
 ## Interface previews
 
@@ -62,10 +79,12 @@ Reassign these eight global shortcuts in **Settings → Shortcuts**. Two gesture
 
 ## Permissions and troubleshooting
 
+**Can't open the app?** The GitHub build uses an ad hoc signature and hasn't been notarized by Apple. If macOS can't verify the developer, confirm that you trust the download before following [Apple's instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac) in **System Settings → Privacy & Security**.
+
 | Feature | What to enable |
 |---|---|
 | Selection, input translation and pasting back | Allow LingoOS under **System Settings → Privacy & Security → Accessibility** |
-| In-page translation | Allow LingoOS to control the browser under Automation and enable **Allow JavaScript from Apple Events** in the browser's developer menu |
+| In-page translation | Allow LingoOS to control the browser under Automation. Enable **Allow JavaScript from Apple Events** under **Develop** in Safari or **View → Developer** in Chrome and Edge. |
 | Screenshots, visible document pages and system audio captions | Allow Screen & System Audio Recording. Captions also require Speech Recognition |
 | Microphone captions | Allow Microphone and Speech Recognition, then select the language being spoken |
 
@@ -73,10 +92,15 @@ Reassign these eight global shortcuts in **Settings → Shortcuts**. Two gesture
 
 ## Models and local data
 
-Translations, summaries and assistant conversations use your configured model. When you select a cloud endpoint, the text or images you submit are sent to that service. Choose a compatible model running on your Mac for local processing. Caption speech recognition runs on the device.
+Translations, summaries, and AI conversations use the model you configure. A cloud provider receives the text or images you submit. For live captions, speech recognition runs on your Mac and the selected model translates the transcript. LingoOS saves your API key and model settings in local app preferences (`UserDefaults`).
 
-- The translation cache is stored at `~/Library/Application Support/LingoOS/lingo-cache-v2.json`. Entries are separated by endpoint, model, style and glossary. Clear the cache in Settings.
-- Clipboard history is stored at `~/Library/Application Support/LingoOS/ClipboardHistory/` with up to 150 unpinned items. LingoOS filters entries carrying recognized transient, concealed, autogenerated or password-manager pasteboard types. Unmarked plain text can enter history.
+The following data is stored under `~/Library/Application Support/LingoOS/`. You can clear each category separately.
+
+- **Recent translations.** `history-v1.json` keeps up to 50 pairs of source and translated text snippets. Go to **Workspace → Recent translations** and click **清空** (Clear).
+- **Translation cache.** `lingo-cache-v2.json` separates entries by endpoint, model, style, and glossary. Go to **Settings → General** and click **清除翻译缓存** (Clear translation cache).
+- **Clipboard history.** `ClipboardHistory/` keeps up to 150 unpinned items. Press **⇧⌘V**, open the filter menu, and select **清空未置顶历史** (Clear unpinned history).
+
+Clipboard monitoring starts when LingoOS launches. It skips items marked as transient, concealed, autogenerated, or from a recognized password manager. Sensitive text without those markers can still enter the history.
 
 ## Changes in v2.0.5
 
@@ -85,33 +109,24 @@ Translations, summaries and assistant conversations use your configured model. W
 
 ## Build from source
 
-Use Xcode or the Apple Command Line Tools with a Swift 6.0+ toolchain. The project builds in Swift 5 language mode.
+LingoOS uses SwiftUI and AppKit. To build it, use macOS 15 or later and a Swift 6.0+ toolchain from Xcode or the Command Line Tools. The package uses Swift 5 language mode.
 
 ```bash
-# 1. Clone the repository
 git clone https://github.com/hooper-lee/LingoOS.git
 cd LingoOS
-
-# 2. (Recommended) Create a stable local code-signing cert so TCC grants survive rebuilds
-./scripts/setup-signing.sh
-
-# 3. Build Release bundle, install to /Applications/LingoOS.app, and launch
-./scripts/install.sh
+./scripts/build.sh
 ```
 
-Other build & verification commands:
+Open `dist/LingoOS.app` to try the build. The script also creates a timestamped ZIP. For repeated local installs, you can run `./scripts/setup-signing.sh` first to create a stable signing identity in your login keychain and reduce repeated permission prompts.
 
-```bash
-./scripts/build.sh            # Build, sign, and output dist/LingoOS.app + stamped ZIP
-./scripts/package-share.sh    # Build universal (arm64 + x86_64) distribution ZIP in dist/
-swift build                   # Debug build
-.build/debug/LingoOS --selftest
-.build/debug/LingoOS --regression
-```
+| Task | Run from the repository root |
+|---|---|
+| Rebuild, replace LingoOS in Applications, and launch it | `./scripts/install.sh` |
+| Package a universal ZIP for Apple Silicon and Intel | `mkdir -p tmp && ./scripts/package-share.sh` |
+| Build and run offline regression tests | `swift build && .build/debug/LingoOS --regression` |
+| Build and run system diagnostics | `swift build && .build/debug/LingoOS --selftest` |
 
-> Note: `--regression` runs without XCTest (works with Command Line Tools alone) using offline fixtures and WebKit to verify language detection, cache isolation, LLM-only routing, clipboard history & hotkey persistence, Screenshot Studio rendering & QR scanning, Office rewriting, and DOM restoration.
-
-The system self-test also checks Apple offline language packs. To verify your configured LLM, use the connection test in Settings.
+Regression tests cover model routing, caching, clipboard history, shortcuts, screenshots, Office copies, and web page restoration. Diagnostics also check Apple offline language packs. Test your model in **Settings → Translation Backend**. Check app permissions in **设置 → 权限与关于** (Settings → Permissions & About), since command-line diagnostics can reflect Terminal's permissions.
 
 ## 📂 Project Structure
 
